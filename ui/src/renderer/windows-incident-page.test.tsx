@@ -42,6 +42,8 @@ describe("WindowsIncidentPage", () => {
     expect(html).toContain("Windows 应急响应工作台");
     expect(html).toContain("注册插件并启动监听");
     expect(html).toContain("复制免落地 PowerShell 脚本");
+    expect(html).toContain("旧版控制台可能截断长命令");
+    expect(html).toContain("ProcessPrng");
     // Before a session connects, the main column is the three-step guide.
     expect(html).toContain("三步连接被检 Windows 主机");
     expect(html).toContain('data-testid="windows-register-plugin"');

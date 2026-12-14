@@ -1,5 +1,11 @@
 # LovelyHawk 长期产品与验证进度
 
+## 2026-12-14 Windows Server 2008 R2 接入
+
+[问题 #7](https://github.com/LovelyTeams/LovelyHawk/issues/7) 的旧系统接入仍为「待适配」。用户报告独立采集端缺少 `ProcessPrng` 入口，长 PowerShell 命令粘贴后出现解析错误。向导已提供分别排查的提示和命令字符数。未修改采集端、脚本执行策略或安全软件。尚需在授权的 2008 R2 虚拟机核实系统补丁、PowerShell 版本、远端收到的命令是否完整、两种采集端启动与 DVC 握手，以及安全软件告警。
+
+Windows x64 调试宿主执行 `node ui/scripts/probe-windows-workspace.mjs`，合成会话下复制反馈未请求隐藏画面，窄窗布局通过。证据位于 `target/desktop-debug/windows-workspace-58c42f20-7872-4cdf-ba8b-84000fab3c9b/evidence/checks.json`。真实 RDP 画面、实际剪贴板传输和旧系统兼容仍需独立验证。
+
 ## 2026-10-27 Windows 通道与传输独立窗口
 
 底部抽屉已迁为可缩放、最大化和复用的独立 Tauri 窗口；四个标签共享主工作台状态，关闭收起保留草稿，离开工作台参与任务和草稿检查。专用窗口权限、会话绑定、单次操作领取及全局通知接线见 [实现与验证边界](WINDOWS_CHANNEL_WINDOW.md)。真实 RDP 目标命令与文件传输矩阵仍待验证，合成桌面测试不替代远端验收。

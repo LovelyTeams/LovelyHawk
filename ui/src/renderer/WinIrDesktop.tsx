@@ -15,7 +15,12 @@ function chosenResolution(mode: string, width: string, height: string): WindowsR
   return isWindowsRdpResolution(size) ? size : "invalid";
 }
 
-export function WinIrDesktop({ api, covered, canCopyScript = false, onCopyScript }: { api: ((request: WindowsRdpRequest) => Promise<WindowsRdpStatus>) | undefined; covered: boolean; canCopyScript?: boolean; onCopyScript?: () => void }) {
+export function WinIrDesktop({ api, covered, script, writeClipboard }: {
+  api: ((request: WindowsRdpRequest) => Promise<WindowsRdpStatus>) | undefined;
+  covered: boolean;
+  script: string;
+  writeClipboard: ((text: string) => Promise<void>) | undefined;
+}) {
   const [server, setServer] = useState("");
   const [clipboard, setClipboard] = useState(false);
   const [mode, setMode] = useState("fit");
@@ -101,7 +106,10 @@ export function WinIrDesktop({ api, covered, canCopyScript = false, onCopyScript
     finally { if (mounted.current) setBusy(false); }
   }
   return <section className="wir-desktop" aria-label="内嵌远程桌面">
-    <header><h1>远程桌面</h1><span>在工作台内查看与操作 Windows 会话</span><button type="button" className="win-ir-btn" disabled={!canCopyScript} onClick={onCopyScript} title="复制到本机剪贴板，随后可在远程会话中粘贴运行">复制免落地 PowerShell</button></header>
+    <header>
+      <h1>远程桌面</h1>
+      <DesktopScriptCopy key={status?.clientId} script={script} writeClipboard={writeClipboard} />
+    </header>
     <form className="wir-toolbar" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
       <input className="win-ir-input" aria-label="远程桌面地址" value={server} onChange={(event) => setServer(event.target.value)} placeholder="主机名或 IP，可附 :端口" maxLength={253} disabled={Boolean(status?.clientId) || busy} />
       <select className="win-ir-input wir-select" aria-label="远程桌面分辨率" value={mode} disabled={Boolean(status?.clientId) || busy} onChange={(event) => setMode(event.target.value)}>
@@ -125,4 +133,36 @@ export function WinIrDesktop({ api, covered, canCopyScript = false, onCopyScript
     <div className="wir-rdp-viewport" ref={viewport}><div className="wir-empty">{!api ? "当前宿主不支持内嵌远程桌面。" : status?.clientId ? "等待系统远程桌面画面…" : "输入目标地址后连接；不自动开放目标端口或修改目标配置。"}</div></div>
     <p className="wir-footnote">切换模块保留会话；断开或关闭软件会关闭本次客户端，不注销远端登录。采集端仍需在远程会话中启动。</p>
   </section>;
+}
+
+// A global toast covers the native RDP window and forces it to hide. Keep
+// clipboard feedback beside the button, separate from the session status.
+function DesktopScriptCopy({ script, writeClipboard }: {
+  script: string;
+  writeClipboard: ((text: string) => Promise<void>) | undefined;
+}) {
+  const [feedback, setFeedback] = useState("");
+  const copying = useRef(false);
+  async function copy() {
+    if (!script || !writeClipboard || copying.current) return;
+    copying.current = true;
+    setFeedback("正在复制…");
+    try {
+      if (new TextEncoder().encode(script).byteLength > 128 * 1024) {
+        setFeedback("脚本超过 128 KB，未复制。");
+        return;
+      }
+      await writeClipboard(script);
+      setFeedback(`已复制到本机，共 ${script.length} 个字符。请核对粘贴是否完整。`);
+    } catch {
+      setFeedback("复制失败，请检查本机剪贴板后重试。");
+    } finally {
+      copying.current = false;
+    }
+  }
+  return <>
+    <span role="status" data-testid="rdp-copy-status">{feedback || "在工作台内查看与操作 Windows 会话"}</span>
+    <button type="button" className="win-ir-btn" disabled={!script || !writeClipboard}
+      onClick={() => void copy()} title="复制到本机剪贴板，不会自动执行">复制免落地 PowerShell</button>
+  </>;
 }

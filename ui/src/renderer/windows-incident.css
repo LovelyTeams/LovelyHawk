@@ -1,5 +1,7 @@
-.app-frame:has(.windows-incident-page) {
-  grid-template-columns: minmax(0, 1fr);
+/* The outer navigation is hidden here. Span both columns even when the
+   narrow layout or the icon rail changes the first column's width. */
+.app-frame:has(.windows-incident-page) > .workspace {
+  grid-column: 1 / -1;
 }
 
 .app-frame:has(.windows-incident-page) > .sidebar {

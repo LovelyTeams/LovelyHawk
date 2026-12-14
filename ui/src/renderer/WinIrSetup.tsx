@@ -63,13 +63,14 @@ export function WinIrSetup({ status, script, busy, canCopy, onRegister, onListen
             <h2>复制命令或 Agent，在服务器中运行</h2>
             <p>以下两种方式任选其一，操作位置是远程桌面里的服务器。</p>
             <div className="win-ir-options">
-              <div className="win-ir-option"><strong>PowerShell 脚本</strong><span>复制后粘贴到远程 PowerShell 窗口执行，保持窗口运行以维持采集连接。</span>
+              <div className="win-ir-option"><strong>PowerShell 脚本</strong><span>{script ? `命令共 ${script.length} 个字符。` : ""}旧版控制台可能截断长命令。请先在远程文本编辑器核对长度，内容不完整时不要执行。启动后保持窗口运行。</span>
                 <div className="win-ir-step-actions">
                   <button type="button" className={`win-ir-btn${loaded && !connected ? " is-primary" : ""}`} data-testid="windows-copy-script" disabled={busy || !script || !canCopy} onClick={onCopyScript}>复制免落地 PowerShell 脚本</button>
                   <button type="button" className="win-ir-btn is-quiet" aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? "收起内容" : "查看脚本"}</button>
                 </div>
               </div>
               <div className="win-ir-option"><strong>Agent 采集程序</strong><span>复制 lovelyhawk-win-agent.exe 到服务器并运行。通过远程桌面粘贴文件需要开启剪贴板重定向。</span>
+                <span>Windows Server 2008 R2 兼容性待验证。若提示缺少 ProcessPrng，采集程序未能启动，请记录系统版本和错误信息。</span>
                 <div className="win-ir-step-actions"><button type="button" className="win-ir-btn" data-testid="windows-reveal-agent" disabled={busy} onClick={onRevealAgent}>打开 Agent 所在位置</button></div>
               </div>
             </div>

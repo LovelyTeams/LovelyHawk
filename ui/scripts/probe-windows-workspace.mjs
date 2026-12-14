@@ -325,6 +325,14 @@ try {
   await setInput('input[aria-label="远程桌面地址"]', "192.0.2.10");
   await clickText("连接");
   await wait("window.__windowsFixture.rdpCalls.some(c => c.action === 'start')", "RDP start intent");
+  const rdpBeforeCopy = await evaluate("window.__windowsFixture.rdpCalls.length");
+  await clickText("复制免落地 PowerShell");
+  await wait("window.__windowsFixture.copies.length >= 2 && document.querySelector('[data-testid=rdp-copy-status]')?.textContent.includes('已复制到本机')", "inline copy feedback");
+  await wait(`window.__windowsFixture.rdpCalls.slice(${rdpBeforeCopy}).some(c => c.action === 'place')`, "RDP still visible after copy");
+  check("copy feedback stays in the toolbar without hiding RDP", await evaluate(`
+    !window.__windowsFixture.rdpCalls.slice(${rdpBeforeCopy}).some(c => c.action === 'hide') &&
+    ![...${scope}.querySelectorAll('.win-ir-notice')].some(n => n.textContent.includes('已复制到剪贴板'))
+  `));
   check("RDP viewport stays within the application content", await evaluate(`(() => { const r = ${scope}.querySelector('.wir-rdp-viewport').getBoundingClientRect(); return r.top >= 40 && r.bottom <= innerHeight && r.width >= 160; })()`));
   await screenshot("14a-embedded-desktop-controls");
   await module("文件排查");
