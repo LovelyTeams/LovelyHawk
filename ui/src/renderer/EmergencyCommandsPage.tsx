@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 
 import { targetFailureMessage } from "./target-lost";
 
@@ -47,11 +47,15 @@ import { useEmergencyPathActions } from "./emergency-path-actions";
 import { FileEvidenceDialog } from "./FileEvidenceDialog";
 import type { FileEvidenceApi } from "../shared/file-evidence-contract";
 import { useListExpiry } from "./use-list-expiry";
+import type { AiAssistApi } from "./AiAssistPanel";
+import { CommandGuide } from "./LinuxGuide";
+import type { LinuxGuideStart } from "./linux-guides";
 import "./emergency-commands.css";
 
 export interface EmergencyCommandsPageProps {
   bindingHandle: string | null;
-  api: EmergencyCommandApi & FileEvidenceApi;
+  api: EmergencyCommandApi & FileEvidenceApi & AiAssistApi;
+  initialGuide?: LinuxGuideStart | null;
   /**
    * A command-history record whose check should be put in front of the
    * operator again. A new key is a new request; nothing runs by itself.
@@ -74,7 +78,7 @@ const RERUN_MISSING: Record<Exclude<EmergencyHistoryLocationStatus, "found">, st
   "not-in-catalog": "当前目标的命令清单里没有这一项检查（这台机器给的可能是另一套命令）。可以重新加载清单后再从命令历史打开。",
 };
 
-export function EmergencyCommandsPage({ bindingHandle, api, rerun = null, runIn = null }: EmergencyCommandsPageProps) {
+export function EmergencyCommandsPage({ bindingHandle, api, rerun = null, runIn = null, initialGuide = null }: EmergencyCommandsPageProps) {
   const [evidence, setEvidence] = useState<{ offer: EmergencyCommandPathOffer; binding: string; api: FileEvidenceApi; returnFocus: HTMLElement | null } | null>(null);
   useEffect(() => { setEvidence(null); }, [api, bindingHandle]);
   const [state, dispatch] = useReducer(emergencyCommandReducer, undefined, createEmergencyCommandState);
@@ -129,12 +133,23 @@ export function EmergencyCommandsPage({ bindingHandle, api, rerun = null, runIn 
     : runPlaceMissing ? "之前选的运行位置已不在列表里，请重新选择"
     : null;
   const consumedRunIn = useRef(0);
+  const consumedGuide = useRef<LinuxGuideStart | null>(null);
 
   useEffect(() => {
     dispatch({ type: "scope-changed", scope });
     // A choice of container belongs to the target it was made on.
     setRunChoice(null);
+    setRerunNotice(null);
   }, [scope]);
+
+  // Resolve the offline choice against the current snapshot only. Neither
+  // navigation nor an unavailable step may schedule a run.
+  useEffect(() => {
+    if (!initialGuide || initialGuide === consumedGuide.current || !scope ||
+      state.scope !== scope || !state.catalog || emergencyCommandBusy(state)) return;
+    consumedGuide.current = initialGuide;
+    dispatch({ type: "guide-selected", scope, snapshotHandle: state.catalog.snapshotHandle, start: initialGuide });
+  }, [initialGuide, scope, state.scope, state.catalog, state.runStatus, state.groupRun?.status]);
 
   // Another page asked to investigate in a container or pod: choose it once
   // the list is here, and say plainly when the list does not have it.
@@ -433,6 +448,15 @@ export function EmergencyCommandsPage({ bindingHandle, api, rerun = null, runIn 
         <EmergencyCommandEmpty title="内置目录为空" detail="当前没有可运行的调查项。" />
       ) : (
         <EmergencyCommandWorkbench
+          guidePanel={<CommandGuide guide={state.guide} commands={state.catalog.commands}
+            current={state.groupRun ? undefined : selected?.guideStep} observations={state.observations}
+            place={runChoice?.kind ?? null} busy={busy} ai={api}
+            onChange={(start) => {
+              if (!scope || !state.catalog || busy) return;
+              setRerunNotice(null);
+              dispatch({ type: "guide-selected", scope, snapshotHandle: state.catalog.snapshotHandle, start });
+            }}
+          />}
           groups={groups}
           commands={state.catalog.commands}
           collapsed={state.collapsedCategories}
@@ -505,10 +529,11 @@ export function EmergencyCommandsPage({ bindingHandle, api, rerun = null, runIn 
   );
 }
 
-export function EmergencyCommandWorkbench({ groups, commands = [], collapsed = [], selected, selectedHandle,
+export function EmergencyCommandWorkbench({ groups, commands = [], collapsed = [], selected, selectedHandle, guidePanel,
   runStatus, result, runError, search, elapsedMs = null, groupRun = null, busy = false, blockedReason = null,
   onToggleCategory = () => undefined, onSelect, onRun, onRunGroup = () => undefined, onStopGroup, onPathMenu }: {
   groups: EmergencyCommandGroup[];
+  guidePanel?: ReactNode;
   commands?: readonly EmergencyCommandCatalogItem[];
   collapsed?: readonly EmergencyCommandCategory[];
   selected: EmergencyCommandCatalogItem | null;
@@ -529,9 +554,13 @@ export function EmergencyCommandWorkbench({ groups, commands = [], collapsed = [
   onStopGroup?: (() => void) | undefined;
   onPathMenu?: ((event: MouseEvent, offer: EmergencyCommandPathOffer) => void) | undefined;
 }) {
+  const list = useRef<HTMLElement>(null);
+  useEffect(() => {
+    list.current?.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" });
+  }, [selectedHandle]);
   return (
     <div className="emergency-commands-workbench">
-      <aside className="emergency-commands-list" aria-label="内置应急命令">
+      <aside ref={list} className="emergency-commands-list" aria-label="内置应急命令">
         {groups.length === 0 ? <EmergencyCommandEmpty
           title={search.trim() === "" ? "内置目录为空" : "没有匹配命令"}
           detail={search.trim() === "" ? "当前没有可运行的调查项。" : "调整本地搜索条件。"} compact /> :
@@ -542,6 +571,7 @@ export function EmergencyCommandWorkbench({ groups, commands = [], collapsed = [
             onRunGroup={() => onRunGroup(group.category)} />)}
       </aside>
       <section className="emergency-command-detail">
+        {guidePanel}
         {groupRun !== null ? <EmergencyCommandGroupView run={groupRun} commands={commands}
           onStop={onStopGroup} onPathMenu={onPathMenu} /> :
           selected === null ? <EmergencyCommandEmpty title="未选择调查项" detail="从左侧选择一项内置命令。" /> : (
@@ -728,6 +758,8 @@ export function EmergencyCommandResultView({ result, elapsedMs = null, onPathMen
       </header>
       {result.findingLines.length > 0 && result.findingReason !== null &&
         <p className="emergency-command-reason">{result.findingReason}</p>}
+      {hasFindings && <p className="emergency-command-reason">优先复核标记行。请先保留上下文，与业务变更和其他记录核对后再决定是否处置。</p>}
+      {!successful && <p className="emergency-command-warning">本项未完整核实。请检查执行状态和读取范围，补查缺失部分。</p>}
       {result.truncated && <p className="emergency-command-warning" role="status">输出已按行数或大小上限截断。</p>}
       <div className="emergency-command-result-tools">
         <div className="view-tabs view-tabs-underline" role="group" aria-label="结果显示范围">

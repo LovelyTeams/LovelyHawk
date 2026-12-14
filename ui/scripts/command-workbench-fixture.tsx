@@ -2,6 +2,7 @@
 import { createRoot } from "react-dom/client";
 import { EmergencyCommandsPage, type EmergencyCommandsPageProps } from "../src/renderer/EmergencyCommandsPage";
 import type { EmergencyCommandCatalog, EmergencyCommandResult } from "../src/shared/emergency-command-contract";
+import type { AiAssistRequest } from "../src/shared/ai-assist-contract";
 
 interface Options { delay?: boolean; fail?: boolean; empty?: boolean; long?: boolean;
   observations?: Record<string, { stdout: string; status: number }>; }
@@ -14,6 +15,7 @@ export function mount() {
   content.append(container);
   const root = createRoot(container);
   const calls: { binding: string; snapshot: string; command: string; container?: string | undefined }[] = [];
+  const aiCalls: AiAssistRequest[] = [];
   const pending: (() => void)[] = [];
   let options: Options = {};
   let generation = 0;
@@ -29,11 +31,21 @@ export function mount() {
       { commandHandle: `${value}-network`, category: "network", title: "监听端口", description: "复用原有网络排查入口。", timeoutSeconds: 30 },
       { commandHandle: `${value}-history`, category: "logs", title: "命令历史文件", description: "检查口令、下载执行与清理记录线索；只显示位置和特征。", timeoutSeconds: 60 },
       { commandHandle: `${value}-credential`, category: "files", title: "凭据与站点备份文件", description: "列出凭据属性与站点备份、数据库导出；不读取内容。", timeoutSeconds: 60 },
-      { commandHandle: `${value}-web`, category: "files", title: "站点可疑代码特征", description: "检查请求输入或解码结果进入执行函数的特征，不执行代码。", timeoutSeconds: 60 },
+      { commandHandle: `${value}-web`, category: "files", guideStep: "scripts", title: "站点可疑代码特征", description: "检查请求输入或解码结果进入执行函数的特征，不执行代码。", timeoutSeconds: 60 },
+      { commandHandle: `${value}-files`, category: "files", guideStep: "changes", title: "站点近期新增文件", description: "核实最近变更。", timeoutSeconds: 30 },
+      { commandHandle: `${value}-requests`, category: "logs", guideStep: "requests", title: "Web 日志可疑请求", description: "查看访问记录。", timeoutSeconds: 30 },
     ],
     containers: [{ kind: "container", containerHandle: `container-${value}`, name: "fixture-lab", image: "fixture:readonly" }],
   });
   const api: EmergencyCommandsPageProps["api"] = {
+    async aiAssist(request) {
+      aiCalls.push(structuredClone(request));
+      const provider = { id: "fixture-ai", label: "合成服务", protocol: "openai", model: "fixture", reach: "internet" } as const;
+      if (request.action === "providers") return { providers: [provider], defaultProviderId: provider.id };
+      if (request.action === "start") return { handle: crypto.randomUUID(), providerLabel: provider.label, model: provider.model, reach: provider.reach };
+      if (request.action === "cancel") return { cancelled: true };
+      return { state: "running", text: "合成回答", totalChars: 4, truncated: false, error: null, historyId: null };
+    },
     async loadEmergencyCommandCatalog(value) { return catalog(value); },
     async runEmergencyCommand(value, snapshot, command, place) {
       calls.push({ binding: value, snapshot, command, container: place });
@@ -58,12 +70,12 @@ export function mount() {
     async locateEmergencyHistoryCommand(value) { return { status: "found", commandHandle: `${value}-wrapper` }; },
   };
   return {
-    calls,
-    render(value: string | null, next: Options = {}, extra: Pick<EmergencyCommandsPageProps, "rerun" | "runIn"> = {}) {
+    calls, aiCalls,
+    render(value: string | null, next: Options = {}, extra: Pick<EmergencyCommandsPageProps, "rerun" | "runIn" | "initialGuide"> = {}) {
       binding = value; options = next;
       root.render(<EmergencyCommandsPage key={generation} bindingHandle={binding} api={api} {...extra} />);
     },
-    reset() { generation++; calls.length = 0; },
+    reset() { generation++; calls.length = 0; aiCalls.length = 0; },
     resolveOne() { pending.shift()?.(); },
     pendingCount() { return pending.length; },
     unmount() { root.unmount(); container.remove(); },

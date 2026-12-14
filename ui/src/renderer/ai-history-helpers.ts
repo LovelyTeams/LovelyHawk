@@ -13,6 +13,7 @@ const SOURCE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   "log-analysis": "日志分析",
   "log-analysis-ioc": "日志分析 · IOC 搜索",
   terminal: "终端选中内容",
+  "linux-triage": "Linux 应急方案",
 });
 
 /** The page that asked, in words; a source this version does not know is shown as stored. */

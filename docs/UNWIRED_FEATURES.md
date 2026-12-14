@@ -1,5 +1,13 @@
 # 原生功能接线与限制清单
 
+## 2026-12-14 Linux 应急方案与安全速查
+
+[问题 #10](https://github.com/LovelyTeams/LovelyHawk/issues/10) 已接入异常进程、异常登录、可疑持久化、计划任务、疑似挖矿和 WebShell 六个场景。安全速查的步骤在命令工作台定位 16 项已有只读检查。只能手动运行当前目标目录提供的项目，缺项不替换为其他命令。返回首页保留 SSH 连接，切换主机沿用连接管理与未保存编辑确认。
+
+工作台按场景列出最近一次检查的标记行数、缺口与复核建议。AI 解读须先预览并手动发送，互联网服务还需单独确认。预览只含固定场景、运行位置类型、检查状态与行数统计。换目标、换运行位置或重载目录清空统计。不同时间的计数无法证明事件相关性，未自动关联各页原始证据或生成案件时间线。
+
+调试宿主用 `node ui/scripts/probe-security-reference.mjs` 验证离线跳转、筛选保留和键盘返回，用 `node ui/scripts/probe-command-workbench.mjs` 验证合成文件及日志结果、预览与提交一致、取消及迟到结果。未调用外部 AI 服务，未在真实 Linux、容器或 Pod 执行这些检查。本机报告在 `target/desktop-debug/security-reference-ea0e8901-815b-4146-8416-ed50d0d58e13/evidence/report.json` 和 `target/desktop-debug/command-workbench-31dfe5ce-4a9c-4c61-98af-6c5d6224cec2/evidence/report.json`。
+
 ## 2026-10-30 命令工作台整合
 
 PR #5 的独立应急引擎、写操作和隐藏加固 API 已撤下。可复用的只读能力并入原目录与执行链，详情见 [归类与验证边界](RESPONSE_ENGINE.md)。本轮不保留等待恢复的第二页面，也不把旧自动修复验收当作当前能力。真实 SSH、Docker/Podman、Pod 与发行版矩阵仍待验证；更完整的 PAM 链、凭据特征、站点暴露和可信离线核查没有因此完成。

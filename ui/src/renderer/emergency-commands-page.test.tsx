@@ -21,7 +21,8 @@ import {
 import { EmergencyPathDialog, EmergencyPathOutcome, EmergencyPathProperties, symbolicMode } from "./EmergencyPathDialog";
 import { EmergencyPathMenu } from "./EmergencyPathMenu";
 
-const api: EmergencyCommandApi & import("../shared/file-evidence-contract").FileEvidenceApi = {
+const api: EmergencyCommandApi & import("../shared/file-evidence-contract").FileEvidenceApi & import("./AiAssistPanel").AiAssistApi = {
+  aiAssist: async () => { throw new Error(); },
   fileEvidence: async () => { throw new Error(); },
   loadEmergencyCommandCatalog: async () => { throw new Error(); },
   runEmergencyCommand: async () => { throw new Error(); },

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  emergencyGuideSteps,
   isEmergencyCommandCatalog,
   isEmergencyCommandOpaqueHandle,
   isEmergencyCommandResult,
@@ -82,6 +83,18 @@ const receipt: EmergencyPathReceipt = {
 };
 
 describe("emergency command contract", () => {
+  it("accepts only the shipped guide steps, each mapped to one opaque handle", () => {
+    const source = readFileSync(new URL("../../../crates/lovelyhawk-core/src/command_workbench.rs", import.meta.url), "utf8");
+    const mapping = source.split("pub fn investigation_step(")[1]!.split("_ => return None")[0]!;
+    expect([...mapping.matchAll(/=> "([a-z]+)"/gu)].map((match) => match[1]).sort()).toEqual([...emergencyGuideSteps].sort());
+    const command = { ...catalog.commands[0], guideStep: "sockets" };
+    expect(isEmergencyCommandCatalog({ ...catalog, commands: [command] })).toBe(true);
+    expect(isEmergencyCommandCatalog({ ...catalog, commands: [command, { ...command, commandHandle: "other" }] })).toBe(false);
+    for (const guideStep of ["network-listen", "unknown", "", "__proto__", null, 3]) {
+      expect(isEmergencyCommandCatalog({ ...catalog, commands: [{ ...command, guideStep }] })).toBe(false);
+    }
+  });
+
   it("accepts exact bounded catalog and hostile plain-text output", () => {
     expect(isEmergencyCommandCatalog(catalog)).toBe(true);
     expect(isEmergencyCommandResult(result)).toBe(true);

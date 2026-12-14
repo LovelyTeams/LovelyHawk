@@ -18,6 +18,11 @@ const ICON_PROPS = {
  * not know yet, so a new page never renders without an icon.
  */
 const ICONS: Record<string, () => ReactElement> = {
+  welcome: () => (
+    <svg {...ICON_PROPS}>
+      <path d="M1.4 7.3 8 1.8l6.6 5.5M3 6.2v7.6h3.6V9.5h2.8v4.3H13V6.2" />
+    </svg>
+  ),
   "system-info": () => (
     <svg {...ICON_PROPS}>
       <rect x="1.8" y="2.4" width="12.4" height="8.6" rx="1.6" />

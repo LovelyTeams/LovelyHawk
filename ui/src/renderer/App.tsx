@@ -19,6 +19,8 @@ import type {
   PageGroup,
 } from "../shared/contract";
 import type { SshTargetSummary } from "../shared/ssh-contract";
+import { guideSteps, linuxGuides, type LinuxGuideStart } from "./linux-guides";
+import type { ReferenceView } from "./SecurityReference";
 import type { DatabasePageHandle } from "./DatabasePage";
 import type { ConfigurationPageHandle } from "./ConfigurationPage";
 import { ConnectionManager } from "./ConnectionManager";
@@ -142,6 +144,10 @@ export function App() {
   const [investigateTarget, setInvestigateTarget] =
     useState<{ kind: "container" | "pod"; name: string; key: number } | null>(null);
   const investigateKeyRef = useRef(0);
+  const [guideStart, setGuideStart] = useState<LinuxGuideStart | null>(null);
+  const [referenceView, setReferenceView] = useState<ReferenceView>({
+    query: "", language: "all", favoritesOnly: false, expandedId: null, guide: null,
+  });
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [connectionManagerRequest, setConnectionManagerRequest] = useState<
     ConnectionManagerRequest | undefined
@@ -352,7 +358,7 @@ export function App() {
 
   /** Resolves true once the page is shown, false when something kept it from leaving. */
   async function navigateTo(pageId: string): Promise<boolean> {
-    if (windowsBusy.current) { setError("Windows 任务尚未结束，请先等待当前项返回或中止后续项。"); return false; }
+    if (windowsBusy.current) { publishNotification("Windows 应急响应", "Windows 任务尚未结束，请先等待当前项返回或中止后续项。", "warning"); return false; }
     if (navigationPendingRef.current || pageId === activePageId) return false;
     navigationPendingRef.current = true;
     setNavigationBusy(true);
@@ -372,6 +378,7 @@ export function App() {
         if (!canDeactivate) return false;
       }
       if (activePageId === "windows-incident" && !(await windowsRef.current?.beforeDeactivate() ?? true)) return false;
+      if (activePageId === "emergency-commands") clearCommandNavigation();
       setActivePageId(pageId);
       return true;
     } finally {
@@ -380,11 +387,16 @@ export function App() {
     }
   }
 
-  /**
-   * Takes a command-history record back to the workbench: the panel closes and
-   * the workbench finds that check in its own catalogue. Nothing runs until
-   * the operator presses run there.
-   */
+  function clearCommandNavigation() {
+    setHistoryRerun(null);
+    setInvestigateTarget(null);
+    setGuideStart(null);
+  }
+
+  async function openGuide(start: LinuxGuideStart) {
+    if (await navigateTo("emergency-commands")) setGuideStart(start);
+  }
+
   /**
    * Takes a container or pod from the Docker or Kubernetes page to the
    * workbench, chosen as where the checks run. Nothing runs until the
@@ -428,6 +440,7 @@ export function App() {
       if (applicationLogOpen) closeApplicationLog();
       const outcome = await window.lovelyhawk.disconnectSshBinding(bindingHandle);
       if (!outcome.disconnected) throw new Error("SSH 目标断开未被确认。");
+      clearCommandNavigation();
       setActiveTarget((current) => clearDisconnectedTarget(current, bindingHandle));
       setTargetError(null);
     } catch (reason: unknown) {
@@ -450,6 +463,9 @@ export function App() {
   async function acceptConnectedTarget(bindingHandle: string, target: SshTargetSummary) {
     if (disposalReportOpen) await closeDisposalReport();
     if (applicationLogOpen) closeApplicationLog();
+    // A guide picked offline can follow the first connection. An old
+    // target's selections must never be reapplied to its replacement.
+    if (activeTarget !== null && activeTarget.bindingHandle !== bindingHandle) clearCommandNavigation();
     setActiveTarget({ bindingHandle, target });
     setTargetError(null);
     // Leaving the welcome view needs no dirty-editor handshake: it owns no
@@ -587,6 +603,17 @@ export function App() {
           />
         )}
         <div className="nav-switch-row">
+          {activePageId !== WELCOME_PAGE_ID && <button
+            type="button"
+            className="nav-item"
+            data-testid="linux-back-welcome"
+            disabled={navigationBusy}
+            title={activeTarget ? "返回首页，保留当前 SSH 连接" : "返回首页"}
+            onClick={() => void navigateTo(WELCOME_PAGE_ID)}
+          >
+            <span className="nav-icon"><NavIcon pageId={WELCOME_PAGE_ID} glyph="⌂" /></span>
+            <strong>返回首页</strong>
+          </button>}
           <button
             type="button"
             className="nav-item nav-switch"
@@ -635,7 +662,9 @@ export function App() {
           {waitingForTarget && activePage !== null ? (
             <TargetRequiredBanner
               pageTitle={activePage.title}
-              summary={activePage.summary}
+              summary={activePage.id === "emergency-commands" && guideStart
+                ? `已选择「${linuxGuides[guideStart.guide].title}」中的「${guideSteps[guideStart.step].title}」。连接后可查看并手动运行。`
+                : activePage.summary}
               sections={activePage.sections}
               icon={<NavIcon pageId={activePage.id} glyph={activePage.icon} />}
               connections={connections}
@@ -670,7 +699,9 @@ export function App() {
                 openConnectionManager({ connectionId: null, startCreating: true }, returnFocus)}
             />
           ) : activePage.id === "security-reference" ? (
-            <SecurityReference favoriteIds={favoriteIds} onFavoriteIdsChange={saveFavoriteIds} />
+            <SecurityReference favoriteIds={favoriteIds} onFavoriteIdsChange={saveFavoriteIds}
+              view={referenceView} onViewChange={setReferenceView}
+              onOpenGuide={(start) => void openGuide(start)} />
           ) : activePage.id === "notes" ? (
             <Notes ref={notesRef} />
           ) : activePage.id === "database" ? (
@@ -735,6 +766,7 @@ export function App() {
               api={window.lovelyhawk}
               rerun={historyRerun}
               runIn={investigateTarget}
+              initialGuide={guideStart}
             />
           ) : activePage.id === "java-hot-update" ? (
             <JavaHotUpdatePage

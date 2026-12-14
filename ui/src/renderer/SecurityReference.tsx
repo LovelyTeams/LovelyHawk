@@ -7,20 +7,33 @@ import {
   type SecuritySnippet,
 } from "./catalog";
 import { SearchIcon } from "./file-icons";
+import { ReferenceGuides } from "./LinuxGuide";
+import { linuxGuides, referenceGuides, type LinuxGuideId, type LinuxGuideStart } from "./linux-guides";
+
+export interface ReferenceView {
+  query: string;
+  language: string;
+  favoritesOnly: boolean;
+  expandedId: string | null;
+  guide: LinuxGuideId | null;
+}
 
 interface SecurityReferenceProps {
   favoriteIds: string[];
   onFavoriteIdsChange(ids: string[]): Promise<string[]>;
+  onOpenGuide(start: LinuxGuideStart): void;
+  view: ReferenceView;
+  onViewChange(view: ReferenceView): void;
 }
 
 export function SecurityReference({
   favoriteIds,
   onFavoriteIdsChange,
+  onOpenGuide,
+  view,
+  onViewChange,
 }: SecurityReferenceProps) {
-  const [query, setQuery] = useState("");
-  const [language, setLanguage] = useState("all");
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const { query, language, favoritesOnly, expandedId } = view;
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds]);
@@ -73,13 +86,14 @@ export function SecurityReference({
         <div className="result-count"><strong>{filtered.length}</strong><span>条结果</span></div>
       </header>
 
+      <ReferenceGuides onOpen={onOpenGuide} selected={view.guide} onSelect={(guide) => onViewChange({ ...view, guide })} />
       <div className="reference-toolbar">
         <label className="search-field">
           <SearchIcon />
           <input
             aria-label="搜索安全速查目录"
             value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
+            onChange={(event) => onViewChange({ ...view, query: event.currentTarget.value })}
             placeholder="搜索漏洞、CVE、标签或修复内容"
             maxLength={256}
           />
@@ -88,7 +102,7 @@ export function SecurityReference({
           className={favoritesOnly ? "chip active" : "chip"}
           type="button"
           aria-pressed={favoritesOnly}
-          onClick={() => setFavoritesOnly((value) => !value)}
+          onClick={() => onViewChange({ ...view, favoritesOnly: !favoritesOnly })}
         >
           ★ 仅收藏
         </button>
@@ -101,7 +115,7 @@ export function SecurityReference({
             key={item.key}
             type="button"
             aria-pressed={language === item.key}
-            onClick={() => setLanguage(item.key)}
+            onClick={() => onViewChange({ ...view, language: item.key })}
           >
             {item.label}
           </button>
@@ -116,8 +130,9 @@ export function SecurityReference({
             favorite={favorites.has(snippet.id)}
             key={snippet.id}
             onCopy={copy}
-            onExpand={() => setExpandedId((current) => (current === snippet.id ? null : snippet.id))}
+            onExpand={() => onViewChange({ ...view, expandedId: expandedId === snippet.id ? null : snippet.id })}
             onFavorite={() => void toggleFavorite(snippet.id)}
+            onOpenGuide={onOpenGuide}
             snippet={snippet}
           />
         ))}
@@ -134,6 +149,7 @@ interface SnippetCardProps {
   onExpand(): void;
   onFavorite(): void;
   onCopy(text: string | null): Promise<void>;
+  onOpenGuide(start: LinuxGuideStart): void;
 }
 
 function SnippetCard({
@@ -143,7 +159,9 @@ function SnippetCard({
   onExpand,
   onFavorite,
   onCopy,
+  onOpenGuide,
 }: SnippetCardProps) {
+  const guide = Object.hasOwn(referenceGuides, snippet.id) ? referenceGuides[snippet.id] : undefined;
   return (
     <article className={expanded ? "snippet-card expanded" : "snippet-card"}>
       <div className="snippet-topline">
@@ -167,6 +185,10 @@ function SnippetCard({
       </div>
       {expanded ? (
         <div className="snippet-detail">
+          {guide && <button className="snippet-guide" type="button"
+            onClick={() => onOpenGuide({ guide, step: linuxGuides[guide].steps[0] })}>
+            在命令工作台打开「{linuxGuides[guide].title}」
+          </button>}
           <CodeBlock label="错误示例" text={snippet.bad} tone="bad" onCopy={onCopy} />
           <CodeBlock label="修复建议" text={snippet.fix} tone="good" onCopy={onCopy} />
           <CodeBlock label="排查命令" text={snippet.oneliner} tone="neutral" onCopy={onCopy} />

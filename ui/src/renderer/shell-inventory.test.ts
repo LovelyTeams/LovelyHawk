@@ -109,7 +109,10 @@ describe("application shell inventory", () => {
     // and any unsaved edit keep their own lifecycle.
     expect(app.indexOf("<TargetRequiredBanner")).toBeLessThan(app.indexOf("<Suspense"));
     expect(app).toContain('<div className="content-page" hidden={waitingForTarget}>');
-    expect(app).toContain("summary={activePage.summary}");
+    const bannerProps = app.slice(app.indexOf("<TargetRequiredBanner"), app.indexOf("<Suspense"));
+    expect(bannerProps).toContain('summary={activePage.id === "emergency-commands" && guideStart');
+    expect(bannerProps).toContain("guideSteps[guideStart.step].title");
+    expect(bannerProps).toContain(": activePage.summary}");
     expect(app).toContain("sections={activePage.sections}");
     expect(source("styles.css")).toContain(".content-page:not([hidden]) { display: contents; }");
     const banner = source("TargetRequiredBanner.tsx");

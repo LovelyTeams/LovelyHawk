@@ -1,0 +1,49 @@
+.linux-guide {
+  flex: none;
+  min-width: 0;
+  margin: 0 0 14px;
+  color: var(--text);
+  font-size: var(--font-small);
+  line-height: 1.5;
+  container-type: inline-size;
+}
+.linux-guide-options, .linux-guide-options label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.linux-guide-options strong, .linux-guide-options label { margin-right: 6px; font-weight: 600; }
+.linux-guide-options button, .linux-guide-options select, .linux-guide-steps button, .linux-guide-ai, .snippet-guide {
+  min-height: 30px;
+  padding: 4px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  font-size: var(--font-small);
+}
+.linux-guide-options button[aria-pressed="true"], .linux-guide-steps button[aria-current="step"], .linux-guide-ai, .snippet-guide {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-soft-border);
+}
+.linux-guide :is(button, select):focus-visible, .snippet-guide:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.linux-guide button:hover:not(:disabled), .snippet-guide:hover { border-color: var(--accent-strong); }
+.linux-guide p, .linux-guide-options > span, .linux-guide-steps span { color: var(--text-secondary); }
+.linux-guide p { margin: 8px 0 0; }
+.linux-guide-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.linux-guide-steps button { display: flex; flex-direction: column; gap: 4px; padding: 9px 11px; text-align: left; line-height: 1.5; }
+.linux-guide-steps span { font-size: var(--font-caption); }
+.linux-guide-steps button[aria-current="step"] { box-shadow: inset 3px 0 var(--accent); }
+.linux-guide-ai, .linux-guide-analysis { margin-top: 10px; }
+.linux-guide-analysis > pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  background: var(--surface-inset);
+}
+@container (max-width: 450px) {
+  .linux-guide-steps { grid-template-columns: minmax(0, 1fr); }
+  .emergency-command-detail .linux-guide-steps button { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-block: 5px; }
+}

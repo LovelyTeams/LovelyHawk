@@ -2,8 +2,11 @@ import type {
   EmergencyCommandCatalog,
   EmergencyCommandCategory,
   EmergencyCommandResult,
+  EmergencyCommandResultKind,
+  EmergencyGuideStep,
 } from "../shared/emergency-command-contract";
 import { filterEmergencyCommands } from "./emergency-command-helpers";
+import type { LinuxGuideId, LinuxGuideStart } from "./linux-guides";
 
 export type EmergencyCommandLoadStatus = "idle" | "loading" | "ready" | "error";
 
@@ -44,6 +47,34 @@ export interface EmergencyCommandState {
   result: EmergencyCommandResult | null;
   runError: string | null;
   groupRun: EmergencyCommandGroupRun | null;
+  /** Latest outcome per guide step, only for this catalog and run location. */
+  observations: GuideObservations;
+  guide: LinuxGuideId | null;
+}
+
+export interface GuideObservation {
+  kind: EmergencyCommandResultKind | "failed";
+  findings: number;
+  rows: number;
+  truncated: boolean;
+}
+
+export type GuideObservations = Partial<Record<EmergencyGuideStep, GuideObservation>>;
+
+function recordObservation(state: EmergencyCommandState, handle: string, result: EmergencyCommandResult | null): GuideObservations {
+  const step = state.catalog?.commands.find((command) => command.commandHandle === handle)?.guideStep;
+  if (!step) return state.observations;
+  // Keep only structured counts. Neither pasted output nor paths, handles
+  // or host/user labels belong in a cross-check summary.
+  return {
+    ...state.observations,
+    [step]: {
+      kind: result?.resultKind ?? "failed",
+      findings: result?.findingLines.length ?? 0,
+      rows: result?.displayedLineCount ?? 0,
+      truncated: result?.truncated ?? false,
+    },
+  };
 }
 
 export function createEmergencyCommandState(): EmergencyCommandState {
@@ -61,6 +92,8 @@ export function createEmergencyCommandState(): EmergencyCommandState {
     result: null,
     runError: null,
     groupRun: null,
+    observations: {},
+    guide: null,
   };
 }
 
@@ -73,6 +106,7 @@ export type EmergencyCommandAction =
   | { type: "catalog-failed"; scope: string; request: number; error: string }
   | { type: "command-selected"; commandHandle: string }
   | { type: "run-place-changed" }
+  | { type: "guide-selected"; scope: string; snapshotHandle: string; start: LinuxGuideStart | null }
   /** Puts one check in view and selected, e.g. one reopened from command history. */
   | { type: "command-revealed"; scope: string; snapshotHandle: string; commandHandle: string }
   | { type: "run-started"; scope: string; request: EmergencyCommandRunRequest }
@@ -112,6 +146,7 @@ export function emergencyCommandReducer(
       return {
         ...state,
         catalogStatus: "loading",
+        observations: {},
         catalogRequest: action.request,
         catalog: null,
         catalogError: null,
@@ -159,23 +194,30 @@ export function emergencyCommandReducer(
       };
     case "run-place-changed":
       return emergencyCommandBusy(state) ? state : { ...state,
-        runStatus: "idle", runRequest: null, result: null, runError: null, groupRun: null };
+        runStatus: "idle", runRequest: null, result: null, runError: null, groupRun: null, observations: {} };
+    case "guide-selected":
     case "command-revealed": {
       // Never in the middle of a run: the operator would lose what is running.
       if (state.scope !== action.scope || state.catalog?.snapshotHandle !== action.snapshotHandle ||
         emergencyCommandBusy(state)) return state;
-      const command = state.catalog.commands.find((entry) => entry.commandHandle === action.commandHandle);
-      if (command === undefined) return state;
+      if (action.type === "guide-selected" && !action.start) return { ...state, guide: null };
+      const command = action.type === "command-revealed"
+        ? state.catalog.commands.find((entry) => entry.commandHandle === action.commandHandle)
+        : state.catalog.commands.find((entry) => entry.guideStep === action.start?.step);
+      // A missing guide step must never leave an unrelated default check ready to run.
+      if (!command && action.type === "command-revealed") return state;
+      const keepResult = command?.commandHandle === state.selectedCommandHandle && !state.groupRun;
       return {
         ...state,
+        guide: action.type === "guide-selected" ? action.start?.guide ?? null : state.guide,
         // A search or a collapsed group that would hide it is set aside.
-        search: "",
-        collapsedCategories: state.collapsedCategories.filter((category) => category !== command.category),
-        selectedCommandHandle: command.commandHandle,
-        runStatus: "idle",
+        search: command ? "" : state.search,
+        collapsedCategories: state.collapsedCategories.filter((category) => category !== command?.category),
+        selectedCommandHandle: command?.commandHandle ?? null,
+        runStatus: keepResult ? state.runStatus : "idle",
         runRequest: null,
-        result: null,
-        runError: null,
+        result: keepResult ? state.result : null,
+        runError: keepResult ? state.runError : null,
         groupRun: null,
       };
     }
@@ -196,10 +238,12 @@ export function emergencyCommandReducer(
       if (!sameRun(state, action.scope, action.request) ||
         action.result.snapshotHandle !== action.request.snapshotHandle ||
         action.result.commandHandle !== action.request.commandHandle) return state;
-      return { ...state, runStatus: "ready", runRequest: null, result: action.result, runError: null };
+      return { ...state, runStatus: "ready", runRequest: null, result: action.result, runError: null,
+        observations: recordObservation(state, action.request.commandHandle, action.result) };
     case "run-failed":
       if (!sameRun(state, action.scope, action.request)) return state;
-      return { ...state, runStatus: "error", runRequest: null, result: null, runError: action.error };
+      return { ...state, runStatus: "error", runRequest: null, result: null, runError: action.error,
+        observations: recordObservation(state, action.request.commandHandle, null) };
     case "group-run-started": {
       const catalog = state.catalog;
       if (state.scope !== action.scope || state.catalogStatus !== "ready" || catalog === null ||
@@ -221,7 +265,10 @@ export function emergencyCommandReducer(
       if (run === null || !sameGroupRun(state, run, action.scope, action.runId) ||
         run.entries.length >= run.commandHandles.length ||
         run.commandHandles[run.entries.length] !== action.entry.commandHandle) return state;
-      return { ...state, groupRun: { ...run, entries: [...run.entries, action.entry] } };
+      const { commandHandle, result } = action.entry;
+      if (result && (result.commandHandle !== commandHandle || result.snapshotHandle !== run.snapshotHandle)) return state;
+      return { ...state, groupRun: { ...run, entries: [...run.entries, action.entry] },
+        observations: recordObservation(state, commandHandle, result) };
     }
     case "group-run-stop-requested": {
       const run = state.groupRun;

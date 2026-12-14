@@ -131,6 +131,51 @@ try {
   await session.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
   await delay(80);
   check("result display switch works by keyboard", await evaluate("document.activeElement.getAttribute('aria-pressed') === 'true'"));
+  await render("fixture-guide", {}, true, { initialGuide: { guide: "web", step: "scripts" } });
+  await wait(`${scope}.querySelector('.emergency-command-detail h2')?.textContent === '站点可疑代码特征'`, "guide selected by current handle");
+  await wait(`(() => {
+    const list = ${scope}.querySelector('.emergency-commands-list');
+    const rect = list.querySelector('.is-selected')?.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    return rect && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+  })()`, "selected check visible in the list");
+  check("opening a guide at narrow width selects without running anything", await evaluate(`
+    window.commandFixture.calls.length === 0 && window.commandFixture.aiCalls.length === 0 &&
+    ${scope}.scrollWidth <= ${scope}.clientWidth + 1 && ${scope}.querySelectorAll('.linux-guide-steps button').length === 3`));
+  await click("运行只读调查");
+  await wait(`${text}.includes("优先复核 1 行")`, "guide step reviewed");
+  await screenshot("05-guide-narrow");
+  await session.send("Emulation.setDeviceMetricsOverride", { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate(`${scope}.querySelectorAll('.linux-guide-steps button')[2].click(); true`);
+  await wait(`${scope}.querySelector('.emergency-command-detail h2')?.textContent === 'Web 日志可疑请求'`, "linked next check");
+  check("moving from files to logs retains counts and requires a separate run", await evaluate(`
+    window.commandFixture.calls.length === 1 && ${text}.includes("优先复核 1 行") && !${scope}.querySelector('.emergency-command-result')`));
+  await click("运行只读调查");
+  await wait(`${scope}.querySelector('.linux-guide-ai') !== null`, "two-step summary ready");
+  await click("AI 关联解读");
+  await wait(`${scope}.querySelector('[data-testid=ai-assist-consent]') !== null`, "synthetic provider consent");
+  check("the preview needs explicit consent and contains no command output", await evaluate(`
+    window.commandFixture.aiCalls.every(c => c.action === 'providers') && ${scope}.querySelector('[data-testid=ai-assist-send]').disabled &&
+    ${text}.includes('我已核对上方摘要') &&
+    !/fixture-guide|steal|普通清单信息/.test(${scope}.querySelector('.linux-guide-analysis > pre').textContent)`));
+  await screenshot("06-guide-summary");
+  await evaluate(`${scope}.querySelector('[data-testid=ai-assist-consent]').click(); true`);
+  await click("发送并解读");
+  await wait("window.commandFixture.aiCalls.some(c => c.action === 'start')", "synthetic AI start");
+  check("only the displayed counts for this scenario reach the synthetic provider", await evaluate(`(() => {
+    const call = window.commandFixture.aiCalls.find(c => c.action === 'start');
+    return call.task === 'explain-triage' && call.content === ${scope}.querySelector('.linux-guide-analysis > pre').textContent &&
+      call.content.includes('近期文件 · 未检查') && call.content.split('标记 1 行').length === 3;
+  })()`));
+  await evaluate(`(() => { const place = ${scope}.querySelector('[data-testid=emergency-commands-run-place]');
+    place.selectedIndex = 1; place.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+  await wait("window.commandFixture.aiCalls.some(c => c.action === 'cancel')", "location switch cancels the stream");
+  check("a container never inherits the host's review summary", await evaluate(`!${scope}.querySelector('.linux-guide-ai,.linux-guide-analysis,.emergency-command-result') && !${text}.includes('优先复核 1 行')`));
+  await click("运行只读调查");
+  await wait(`${scope}.querySelector('.linux-guide-ai') !== null`, "container-only counts");
+  await render("fixture-new", {}, false);
+  check("switching targets drops the guide, observations and pending selection", await evaluate(`
+    !${scope}.querySelector('.linux-guide-steps,.linux-guide-ai,.emergency-command-result') && !${text}.includes('fixture-guide')`));
   if (process.env.LOVELYHAWK_OBSERVATION_REPORT) {
     const sourceReport = JSON.parse(fs.readFileSync(process.env.LOVELYHAWK_OBSERVATION_REPORT, "utf8"));
     if (sourceReport.failure || sourceReport.checks.some(item => !item.passed)) throw new Error("Collector report did not pass");

@@ -11,8 +11,17 @@ export type EmergencyCommandCategory = typeof emergencyCommandCategories[number]
 export type EmergencyCommandResultKind = typeof emergencyCommandResultKinds[number];
 export type EmergencyPathAction = typeof emergencyPathActions[number];
 
+export const emergencyGuideSteps = [
+  "ancestry", "images", "sockets", "signins", "keys", "privileges", "units", "profiles",
+  "authentication", "schedules", "timers", "executions", "load", "scripts", "changes", "requests",
+] as const;
+export type EmergencyGuideStep = typeof emergencyGuideSteps[number];
+const guideStepSet = new Set<string>(emergencyGuideSteps);
+
 export interface EmergencyCommandCatalogItem {
   commandHandle: string;
+  /** Navigation only. A guide step is never an execution argument. */
+  guideStep?: EmergencyGuideStep;
   category: EmergencyCommandCategory;
   title: string;
   description: string;
@@ -229,9 +238,13 @@ function catalogText(value: unknown, maximumBytes: number): value is string {
 }
 
 function catalogItem(value: unknown): value is EmergencyCommandCatalogItem {
-  return record(value) && exact(value, [
-    "commandHandle", "category", "title", "description", "timeoutSeconds",
-  ]) && isEmergencyCommandOpaqueHandle(value.commandHandle) && typeof value.category === "string" &&
+  if (!record(value)) return false;
+  const keys = ["commandHandle", "category", "title", "description", "timeoutSeconds"];
+  if (Object.hasOwn(value, "guideStep")) {
+    if (typeof value.guideStep !== "string" || !guideStepSet.has(value.guideStep)) return false;
+    keys.push("guideStep");
+  }
+  return exact(value, keys) && isEmergencyCommandOpaqueHandle(value.commandHandle) && typeof value.category === "string" &&
     categorySet.has(value.category) && catalogText(value.title, 128) && catalogText(value.description, 512) &&
     unsigned(value.timeoutSeconds, 60) && value.timeoutSeconds > 0;
 }
@@ -246,7 +259,9 @@ export function isEmergencyCommandCatalog(value: unknown): value is EmergencyCom
     !serializedWithin(value, 256 * 1_024)) return false;
   const commands = value.commands as EmergencyCommandCatalogItem[];
   const containers = value.containers as EmergencyCommandContainer[];
-  return new Set(commands.map((command) => command.commandHandle)).size === commands.length &&
+  const steps = commands.flatMap((command) => command.guideStep === undefined ? [] : [command.guideStep]);
+  return new Set(steps).size === steps.length &&
+    new Set(commands.map((command) => command.commandHandle)).size === commands.length &&
     new Set(containers.map((container) => container.containerHandle)).size === containers.length;
 }
 

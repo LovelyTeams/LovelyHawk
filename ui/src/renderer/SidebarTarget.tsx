@@ -47,6 +47,8 @@ export function SidebarTarget({ target, disconnecting, onConnect, onOpenTerminal
       <strong title={label}>{label}</strong>
       <div className="sidebar-target-actions">
         <button type="button" data-testid="sidebar-open-terminal" onClick={onOpenTerminal}>终端</button>
+        <button type="button" data-testid="sidebar-switch-target" disabled={disconnecting}
+          title="打开连接管理，选择另一台主机" onClick={(event) => onConnect(event.currentTarget)}>切换主机</button>
         <button
           type="button"
           className="is-danger"

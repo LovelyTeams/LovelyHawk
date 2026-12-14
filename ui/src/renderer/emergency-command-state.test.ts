@@ -14,7 +14,7 @@ const catalog: EmergencyCommandCatalog = {
   expiresInSeconds: 300,
   commandSet: "detected",
   commands: [
-    { commandHandle: "command-network", category: "network", title: "监听端口", description: "网络状态", timeoutSeconds: 30 },
+    { commandHandle: "command-network", category: "network", title: "监听端口", description: "网络状态", timeoutSeconds: 30, guideStep: "sockets" },
     { commandHandle: "command-system", category: "system", title: "系统状态", description: "内核资源", timeoutSeconds: 30 },
   ],
 };
@@ -40,6 +40,39 @@ function loaded() {
 }
 
 describe("emergency command state", () => {
+  it("resolves guide steps only on this idle snapshot and never substitutes a missing step", () => {
+    const scope = "scope-one";
+    const select = { type: "guide-selected", scope, snapshotHandle: catalog.snapshotHandle,
+      start: { guide: "process", step: "sockets" } } as const;
+    const request = { id: 2, snapshotHandle: catalog.snapshotHandle, commandHandle: result.commandHandle };
+    const running = emergencyCommandReducer(loaded(), { type: "run-started", scope, request });
+    expect(emergencyCommandReducer(running, select)).toBe(running);
+    const done = emergencyCommandReducer(running, { type: "run-loaded", scope, request, result });
+    expect(emergencyCommandReducer(done, { ...select, scope: "scope-two" })).toBe(done);
+    expect(emergencyCommandReducer(done, { ...select, snapshotHandle: "stale" })).toBe(done);
+    const collapsed = emergencyCommandReducer(done, { type: "category-toggled", category: "network" });
+    const shown = emergencyCommandReducer(collapsed, select);
+    expect(shown).toMatchObject({ guide: "process", collapsedCategories: [], result, runStatus: "ready" });
+    const missing = emergencyCommandReducer(shown, { ...select, start: { guide: "login", step: "keys" } });
+    expect(missing).toMatchObject({ guide: "login", selectedCommandHandle: null, result: null, runStatus: "idle" });
+    expect(emergencyCommandReducer(missing, { type: "run-started", scope, request })).toBe(missing);
+  });
+
+  it("retains only counts across checks and clears them on scope, location or snapshot changes", () => {
+    const scope = "scope-one";
+    const request = { id: 2, snapshotHandle: catalog.snapshotHandle, commandHandle: result.commandHandle };
+    let state = emergencyCommandReducer(loaded(), { type: "run-started", scope, request });
+    state = emergencyCommandReducer(state, { type: "run-loaded", scope, request, result: {
+      ...result, output: "sensitive", findingLines: [0], truncated: true,
+    } });
+    state = emergencyCommandReducer(state, { type: "command-selected", commandHandle: "command-system" });
+    expect(state.observations).toEqual({ sockets: { kind: "success", rows: 1, findings: 1, truncated: true } });
+    expect(emergencyCommandReducer(state, { type: "run-place-changed" }).observations).toEqual({});
+    expect(emergencyCommandReducer(state, { type: "catalog-started", scope, request: 3 }).observations).toEqual({});
+    const switched = emergencyCommandReducer(state, { type: "scope-changed", scope: "scope-two" });
+    expect(emergencyCommandReducer(switched, { type: "run-loaded", scope, request, result }).observations).toEqual({});
+  });
+
   it("scopes lifecycle only to the opaque binding handle", () => {
     expect(emergencyCommandScope("binding-one")).toBe("binding-one");
     expect(emergencyCommandScope("binding-one")).not.toBe(emergencyCommandScope("binding-two"));
@@ -165,12 +198,15 @@ describe("emergency command state", () => {
       run: { ...run, category: "system" } }).groupRun).toBeNull();
 
     const entry = { commandHandle: "command-network", result, error: null, elapsedMs: 12 };
+    expect(emergencyCommandReducer(state, { type: "group-run-progress", scope: "scope-one", runId: 5,
+      entry: { ...entry, result: { ...result, snapshotHandle: "other" } } })).toBe(state);
     expect(emergencyCommandReducer(state, { type: "group-run-progress", scope: "scope-one", runId: 99, entry }))
       .toBe(state);
     expect(emergencyCommandReducer(state, { type: "group-run-progress", scope: "scope-one", runId: 5,
       entry: { ...entry, commandHandle: "command-system" } })).toBe(state);
     state = emergencyCommandReducer(state, { type: "group-run-progress", scope: "scope-one", runId: 5, entry });
     expect(state.groupRun?.entries).toEqual([entry]);
+    expect(state.observations.sockets?.kind).toBe("success");
     // The walk never runs past its planned length.
     expect(emergencyCommandReducer(state, { type: "group-run-progress", scope: "scope-one", runId: 5, entry }))
       .toBe(state);

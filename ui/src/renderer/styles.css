@@ -206,8 +206,8 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .sidebar-target > p { margin: 0; color: var(--muted); font-size: var(--font-caption); line-height: 1.5; }
 .sidebar-target-primary { min-height: 30px; color: var(--on-accent); background: var(--accent); border: 0; border-radius: 8px; box-shadow: 0 6px 14px -8px var(--accent-glow); font-size: var(--font-small); font-weight: 600; transition: background .15s ease, transform .15s ease; }
 .sidebar-target-primary:hover { background: var(--accent-strong); transform: translateY(-1px); }
-.sidebar-target-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.sidebar-target-actions button { min-height: 28px; color: var(--text-secondary); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 7px; font-size: var(--font-caption); }
+.sidebar-target-actions { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 4px; }
+.sidebar-target-actions button { min-height: 28px; padding-inline: 2px; color: var(--text-secondary); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 7px; font-size: var(--font-caption); }
 .sidebar-target-actions button:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
 .sidebar-target-actions button.is-danger { color: var(--danger-text); }
 .sidebar-target-actions button.is-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger-border); }
@@ -272,8 +272,8 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .nav-item.needs-target:not(.active) > strong { color: var(--chrome-faint); }
 .nav-needs-target { width: 6px; height: 6px; border: 1.5px solid var(--chrome-faint); border-radius: 50%; }
 
-/* The switch to the Windows workbench, a single pill above the groups. */
-.nav-switch-row { flex: none; padding: 0 10px 8px; }
+/* Home and Windows workbench shortcuts above the groups. */
+.nav-switch-row { display: grid; flex: none; gap: 4px; padding: 0 10px 8px; }
 .nav-item.nav-switch { color: var(--chrome-accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border: 1px solid var(--accent-soft-border); }
 .nav-item.nav-switch .nav-icon { color: var(--chrome-accent); }
 .nav-item.nav-switch:hover { background: var(--accent-soft); }

@@ -39,18 +39,21 @@ async function run(phase, scenario) {
   child.once("exit", (code) => { exitCode = code; });
   const errors = [];
   try {
-    const { session } = await attach(port, (url) => /^https?:\/\/tauri\.localhost\/(index\.html)?$/u.test(url));
+    const { session } = await attach(port, (url) => /^https:\/\/tauri\.localhost\/(index\.html)?$/u.test(url));
+    const observedFrom = new Date().toISOString();
     session.onEvent((method, params) => {
-      if (method === "Runtime.exceptionThrown" || (method === "Runtime.consoleAPICalled" && params?.type === "error")) {
+      if (method === "Runtime.exceptionThrown" || (method === "Runtime.consoleAPICalled" && params?.type === "error") ||
+        (method === "Log.entryAdded" && params?.entry?.level === "error")) {
         errors.push(JSON.stringify(params).slice(0, 1_500));
       }
     });
     await session.send("Runtime.enable");
-    await waitFor(() => session.evaluate(`[...document.querySelectorAll('.nav-item')].some((item) => item.textContent.includes('安全速查'))`), { label: "the navigation" });
-    await session.evaluate(`[...document.querySelectorAll('.nav-item')].find((item) => item.textContent.includes('安全速查')).click(), true`);
+    await session.send("Log.enable");
+    check(`${phase}: CDP attached to the main document`, true, observedFrom);
+    await waitFor(() => session.evaluate("!!document.querySelector('[data-testid=welcome-tool-security-reference]')"), { label: "the welcome tool" });
+    await session.evaluate("document.querySelector('[data-testid=welcome-tool-security-reference]').click(), true");
     await waitFor(() => session.evaluate("document.querySelectorAll('.snippet-card').length > 0"), { timeoutMs: 20_000, label: "the catalog" });
     await scenario(session);
-    check(`${phase}: no console errors`, errors.length === 0, errors.slice(0, 3));
     await session.evaluate("document.querySelector('[data-testid=\"window-close\"]').click(), true");
     await waitFor(() => exitCode !== null, { timeoutMs: 15_000, label: "exit" }).catch(() => undefined);
     check(`${phase}: the app exits cleanly`, exitCode === 0, exitCode);
@@ -58,6 +61,7 @@ async function run(phase, scenario) {
     check(`${phase}: completed`, false, error instanceof Error ? error.message : String(error));
     console.error(output.join("").slice(-3_000));
   } finally {
+    check(`${phase}: no console errors`, errors.length === 0, errors);
     if (exitCode === null) child.kill();
   }
 }
@@ -123,7 +127,7 @@ await run("first launch", async (session) => {
   fs.rmSync(clipboardFile, { force: true });
   await session.evaluate("document.querySelector('.snippet-card .snippet-detail .code-block button').click(), true");
   const copied = await waitFor(() => fs.existsSync(clipboardFile) ? fs.readFileSync(clipboardFile, "utf8") : null, { timeoutMs: 5_000, label: "the copied text" }).catch(() => null);
-  const notice = await session.evaluate("document.querySelector('.security-reference .inline-notice')?.textContent ?? null");
+  const notice = await waitFor(() => session.evaluate("document.querySelector('.notification-card p')?.textContent ?? null"), { label: "copy notification" });
   check("copy hands the exact block text to the host", copied === expanded.firstText && notice === "已复制到剪贴板。", { notice, length: copied?.length ?? null });
 
   favouriteTitle = await session.evaluate("document.querySelector('.snippet-card .snippet-summary strong').textContent");
@@ -137,6 +141,35 @@ await run("first launch", async (session) => {
   const unnamed = await session.evaluate(`[...document.querySelectorAll('.security-reference button, .security-reference input')].filter((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim() === '').length`);
   check("every control has an accessible name", unnamed === 0, unnamed);
   await session.screenshot(path.join(evidence, "security-reference.png"));
+
+  await session.evaluate("[...document.querySelectorAll('.snippet-summary')].find(b => b.textContent.includes('恶意 Crontab')).click(); true");
+  await waitFor(() => session.evaluate("document.querySelector('.snippet-guide')?.textContent.includes('计划任务')"), { label: "linked cron entry" });
+  await session.evaluate("document.querySelector('.snippet-guide').click(); true");
+  await waitFor(() => session.evaluate("!!document.querySelector('.content-connect-action')"), { label: "linked check" });
+  check("a reference link opens the selected check behind the connection requirement", await session.evaluate(`
+    document.querySelector('.content-connect-action').textContent.includes('连接后可查看并手动运行') &&
+    !document.querySelector('.emergency-command-run,.ssh-attempt-dialog')`));
+  await session.evaluate("document.querySelector('[data-testid=linux-back-welcome]').click(); true");
+  await waitFor(() => session.evaluate("!!document.querySelector('[data-testid=welcome-view]')"), { label: "Linux back to welcome" });
+  check("returning home restores the welcome screen and its Windows entry", await session.evaluate("!!document.querySelector('[data-testid=welcome-enter-windows]')"));
+  await session.evaluate("document.querySelector('[data-testid=welcome-tool-security-reference]').click(); true");
+  await waitFor(() => session.evaluate("!!document.querySelector('.snippet-guide')"), { label: "retained expanded entry" });
+  await session.evaluate(setSearch("ssh"));
+  await session.evaluate("[...document.querySelectorAll('.linux-guide-options button')].find(b => b.textContent === '异常登录').click(); true");
+  await waitFor(() => session.evaluate("document.querySelectorAll('.linux-guide-steps button').length === 3"), { label: "login steps" });
+  check("six Linux scenarios and the selected reference remain available", await session.evaluate("document.querySelectorAll('.linux-guide-options button').length === 6 && document.querySelector('.linux-guide-steps').textContent.includes('授权公钥')"));
+  await session.screenshot(path.join(evidence, "linux-guides.png"));
+  await session.evaluate("document.querySelectorAll('.linux-guide-steps button')[1].click(); true");
+  await waitFor(() => session.evaluate("document.querySelector('.content-connect-action')?.textContent.includes('授权公钥')"), { label: "the specific SSH key step" });
+  await session.evaluate("[...document.querySelectorAll('.nav-item')].find(b => b.textContent.includes('安全速查')).click(); true");
+  await waitFor(() => session.evaluate("!!document.querySelector('.linux-guide-steps')"), { label: "retained scenario" });
+  check("returning to reference retains the scenario and search", await session.evaluate("document.querySelector('[aria-label=搜索安全速查目录]').value === 'ssh' && document.querySelector('.linux-guide-options [aria-pressed=true]').textContent === '异常登录'"));
+  await session.evaluate("document.querySelector('[data-testid=sidebar-rail-toggle]').click(); true");
+  await waitFor(() => session.evaluate("!!document.querySelector('.is-rail [data-testid=linux-back-welcome]')"), { label: "icon rail" });
+  check("the home button receives focus in the collapsed rail", await session.evaluate("document.querySelector('[data-testid=linux-back-welcome]').focus(); document.activeElement.matches('[data-testid=linux-back-welcome]')"));
+  await session.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await session.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  check("the collapsed rail returns home by keyboard", await waitFor(() => session.evaluate("!!document.querySelector('[data-testid=welcome-view]')"), { label: "keyboard return" }));
 });
 
 await run("after restart", async (session) => {

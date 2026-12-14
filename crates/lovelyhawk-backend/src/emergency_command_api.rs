@@ -15,7 +15,7 @@ use lovelyhawk_core::{
     BackendServices, CoreError,
     command_workbench::{
         CommandCatalogEntry, CommandCategory, CommandExecutionReceipt, CommandResultKind,
-        SystemFamily, catalog_history_entry,
+        SystemFamily, catalog_history_entry, investigation_step,
     },
     docker::{ContainerIdentity, ContainerSummary},
     kubernetes::{KubernetesExecTarget, KubernetesPod, KubernetesScope},
@@ -746,6 +746,8 @@ pub(crate) struct EmergencyCommandContainerDto {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EmergencyCommandCatalogItemDto {
     pub(crate) command_handle: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) guide_step: Option<&'static str>,
     pub(crate) category: EmergencyCommandCategory,
     pub(crate) title: String,
     pub(crate) description: String,
@@ -811,6 +813,7 @@ impl StoredCommand {
     fn dto(&self) -> EmergencyCommandCatalogItemDto {
         EmergencyCommandCatalogItemDto {
             command_handle: self.command_handle.clone(),
+            guide_step: investigation_step(&self.raw_id),
             category: self.category,
             title: self.title.clone(),
             description: self.description.clone(),
@@ -1648,6 +1651,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn guide_metadata_links_only_to_the_current_catalog_handle() {
+        let (_, dto) = build_catalog(
+            scope("binding-secret", "target-secret", 0),
+            SystemFamily::Other,
+            vec![entry("process-tree", CommandCategory::Processes)],
+            Vec::new(),
+            Vec::new(),
+            false,
+            Instant::now(),
+        )
+        .unwrap();
+        let item = serde_json::to_value(&dto.commands[0]).unwrap();
+        assert_eq!(item["guideStep"], "ancestry");
+        assert_ne!(item["commandHandle"], "ancestry");
+        assert!(!item.to_string().contains("process-tree"));
     }
 
     #[test]

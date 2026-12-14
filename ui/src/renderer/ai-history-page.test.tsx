@@ -50,6 +50,7 @@ describe("standalone AI history page", () => {
   it("names where each answer was asked from in words", () => {
     expect(aiHistorySourceLabel("log-analysis")).toBe("日志分析");
     expect(aiHistorySourceLabel("log-analysis-ioc")).toBe("日志分析 · IOC 搜索");
+    expect(aiHistorySourceLabel("linux-triage")).toBe("Linux 应急方案");
     expect(aiHistorySourceLabel("terminal")).toBe("终端选中内容");
     // Not a key of the object's prototype, and an unknown source stays as stored.
     expect(aiHistorySourceLabel("toString")).toBe("toString");

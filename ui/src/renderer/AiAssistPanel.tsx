@@ -180,7 +180,8 @@ export function AiAssistPanel({ api, task, what, subject = "日志原文", unit 
             <label className="ai-assist-consent">
               <input type="checkbox" checked={consent} data-testid="ai-assist-consent"
                 onChange={(event) => setConsent(event.target.checked)} />
-              这个服务商在互联网上。{subject}会离开这台电脑，可能含口令、密钥等敏感信息；我确认可以发送。
+              这个服务商在互联网上。{subject}会离开这台电脑。
+              {task === "explain-triage" ? "我已核对上方摘要，确认可以发送。" : "内容可能含口令、密钥等敏感信息，我确认可以发送。"}
             </label>
           ) : (
             <p className="ai-assist-note">这个服务商在本机或局域网里，内容不会离开本地网络。</p>

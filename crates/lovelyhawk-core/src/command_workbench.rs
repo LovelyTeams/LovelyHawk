@@ -1967,6 +1967,30 @@ pub fn shipped_catalog() -> Vec<CommandCatalogEntry> {
     CATALOG.iter().map(|definition| definition.entry).collect()
 }
 
+/// Display-only links for the Linux guides. Executing a check still requires
+/// the current catalog's opaque handle, never a guide label or a command id.
+pub fn investigation_step(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "process-tree" => "ancestry",
+        "process-exe-path" => "images",
+        "network-process-map" => "sockets",
+        "log-ssh-accepted" => "signins",
+        "account-authorized-keys" => "keys",
+        "account-privileged-groups" => "privileges",
+        "persistence-recent-units" => "units",
+        "persistence-shell" => "profiles",
+        "persistence-pam" => "authentication",
+        "persistence-cron" => "schedules",
+        "persistence-timers" => "timers",
+        "log-cron-exec" => "executions",
+        "process-high-cpu" => "load",
+        "file-webshell-hint" => "scripts",
+        "file-web-recent" => "changes",
+        "log-web-suspicious" => "requests",
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CommandResultKind {
@@ -2855,6 +2879,16 @@ cat: /etc/x: No such file or directory"
             "/usr/bin/find
 Permission denied"
         ));
+    }
+
+    #[test]
+    fn investigation_steps_are_unique_in_the_shipped_catalog() {
+        let steps = shipped_catalog()
+            .iter()
+            .filter_map(|entry| investigation_step(entry.id))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(steps.len(), 16);
+        assert_eq!(investigation_step("unknown"), None);
     }
 
     #[test]

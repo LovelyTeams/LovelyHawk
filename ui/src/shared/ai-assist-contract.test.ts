@@ -16,6 +16,7 @@ describe("AI assistance contract", () => {
       { action: "providers" },
       { action: "start", providerId: "local-openai", task: "explain-log", content: "第 1 行" },
       { action: "start", providerId: "claude.main_1", task: "explain-ioc", content: "x" },
+      { action: "start", providerId: "local-openai", task: "explain-triage", content: "进程树，已返回 2 行" },
       { action: "poll", handle: HANDLE },
       { action: "cancel", handle: HANDLE },
     ]) {
