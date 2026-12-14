@@ -1,5 +1,6 @@
 // Desktop regression: motion preferences, GitHub version check, and
 // test-current-configuration -> save, using the existing isolated super lab.
+// --release-only checks the native version and live release without SSH or Docker.
 // --panorama additionally creates and edits its own /home/lhprobe*/.bashrc
 // fixture, then removes that owned directory; no existing startup file changes.
 import { execFileSync } from "node:child_process";
@@ -11,19 +12,28 @@ import { attach, launchDesktop, listTargets, waitFor } from "./cdp.mjs";
 import { labTarget } from "../../tools/lab/lab-target.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const releaseOnly = process.argv.includes("--release-only");
+const panorama = process.argv.includes("--panorama");
+if (releaseOnly && (panorama || process.argv.includes("--layout"))) {
+  throw new Error("--release-only cannot run the lab scenarios.");
+}
+const expectedVersion = JSON.parse(fs.readFileSync(path.join(root, "ui/package.json"), "utf8")).version;
 const runRoot = path.join(root, "target/desktop-debug", `desktop-updates-${randomUUID()}`);
 fs.mkdirSync(runRoot, { recursive: true });
 const docker = (...args) => execFileSync("wsl.exe", ["-d", "Ubuntu", "-u", "root", "-e", "docker", ...args], { encoding: "utf8" });
-const [container] = JSON.parse(docker("inspect", "lab-super"));
-if (container.Name !== "/lab-super" || container.Config.Image !== "lovelyres-lab:super" ||
-    container.HostConfig.Privileged || container.HostConfig.NetworkMode !== "bridge" ||
-    container.Mounts.length !== 0 || !container.State.Running ||
-    !container.NetworkSettings.Ports["22/tcp"]?.some((port) => port.HostPort === "2251")) {
-  throw new Error("The running target does not match the documented, unprivileged, mount-free super lab.");
+function inspectLab() {
+  const [target] = JSON.parse(docker("inspect", "lab-super"));
+  if (target.Name !== "/lab-super" || target.Config.Image !== "lovelyres-lab:super" ||
+      target.HostConfig.Privileged || target.HostConfig.NetworkMode !== "bridge" ||
+      target.Mounts.length !== 0 || !target.State.Running ||
+      !target.NetworkSettings.Ports["22/tcp"]?.some((port) => port.HostPort === "2251")) {
+    throw new Error("The running target does not match the documented, unprivileged, mount-free super lab.");
+  }
+  return target;
 }
-const fingerprint = docker("exec", container.Id, "ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub", "-E", "sha256").split(/\s+/u)[1];
-const lab = labTarget("super");
-const panorama = process.argv.includes("--panorama");
+const container = releaseOnly ? null : inspectLab();
+const fingerprint = container && docker("exec", container.Id, "ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub", "-E", "sha256").split(/\s+/u)[1];
+const lab = container && labTarget("super");
 const fixtureToken = randomUUID();
 const fixtureDirectory = `/home/lhprobe${fixtureToken.replaceAll("-", "").slice(0, 12)}`;
 const fixtureFile = `${fixtureDirectory}/.bashrc`;
@@ -37,7 +47,7 @@ const app = launchDesktop({
   extraEnv: { LOVELYHAWK_TEST_CLIPBOARD_FILE: path.join(runRoot, "clipboard.txt") },
 });
 const checks = [], errors = [];
-let session;
+let session, observedAt;
 const check = (name, ok, detail = null) => {
   checks.push({ name, ok: Boolean(ok), detail });
   console.log(`${ok ? "PASS" : "FAIL"} ${name}`);
@@ -173,12 +183,13 @@ async function verifyPanorama() {
   }
 }
 
-try {
-  const pageOrigin = process.env.LOVELYHAWK_DEV_SERVER ?? "https://tauri.localhost";
+async function attachDesktop() {
+  const pageOrigin = (!releaseOnly && process.env.LOVELYHAWK_DEV_SERVER) || "https://tauri.localhost";
   ({ session } = await attach(port, url => {
     const page = new URL(url);
     return page.origin === pageOrigin && ["/", "/index.html"].includes(page.pathname);
   }));
+  observedAt = new Date().toISOString();
   session.onEvent((method, params) => {
     if (method === "Runtime.exceptionThrown" ||
       (method === "Runtime.consoleAPICalled" && params.type === "error") ||
@@ -187,10 +198,12 @@ try {
   await session.send("Runtime.enable");
   await session.send("Log.enable");
   await session.send("Page.bringToFront");
-  await waitFor(() => session.evaluate("document.querySelector('[data-testid=\"app-version\"]')?.textContent === 'v0.0.5'"), { label: "the native app version" });
+  const nativeVersion = await waitFor(() => session.evaluate("document.querySelector('[data-testid=app-version]')?.textContent?.match(/^v[0-9].+$/)?.[0]"), { label: "the native app version" });
+  check("native app version matches the UI package", nativeVersion === `v${expectedVersion}`, nativeVersion);
   check("version is shown at the far right of the status bar", await session.evaluate("document.querySelector('.statusbar-end')?.lastElementChild?.dataset.testid === 'app-version'"));
+}
 
-  if (!panorama) {
+async function verifyMotion() {
   // Exercise the real CSS in the native WebView under both OS preferences.
   await session.evaluate(`(() => {
     const fixture = document.createElement('div'); fixture.id = 'motion-fixture';
@@ -233,15 +246,25 @@ try {
   await session.evaluate("document.documentElement.dataset.motion = 'full'");
   await session.evaluate("document.querySelector('#motion-fixture').remove()");
   await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+}
 
+async function verifyLatestRelease() {
+  const response = await fetch("https://api.github.com/repos/LovelyTeams/LovelyHawk/releases/latest", {
+    redirect: "error", signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`GitHub release lookup failed (HTTP ${response.status})`);
+  const latest = await response.json();
+  check("GitHub returned a public stable release", latest.draft === false && latest.prerelease === false &&
+    /^v\d+\.\d+\.\d+$/u.test(latest.tag_name), latest.tag_name);
   await click('[data-testid="app-version"]');
   const update = await waitFor(() => session.evaluate("document.querySelector('#dialog-host-message')?.textContent"), { timeoutMs: 40_000, label: "GitHub release check" });
-  check("native GitHub Release check reports the actual stable version", update.includes("GitHub 最新稳定版为 v0.0.1"), update);
+  check("native GitHub Release check reports the actual stable version", update === `GitHub 最新稳定版为 ${latest.tag_name}，当前版本无需更新。`, update);
   await session.screenshot(path.join(runRoot, "version-check.png"));
   await click(".dialog-host button", "知道了");
-  check("version dialog restores keyboard focus", await session.evaluate("document.activeElement?.dataset.testid === 'app-version'"));
-  }
+  check("version dialog restores keyboard focus", await waitFor(() => session.evaluate("document.activeElement?.dataset.testid === 'app-version'"), { label: "version button focus" }));
+}
 
+async function verifySavedConnection() {
   await click('[data-testid="open-connections"]');
   await click(".connection-manager-header button", "新建连接");
   for (const [label, value] of [
@@ -312,12 +335,19 @@ try {
   } else {
     await click('[aria-label="关闭连接管理"]');
   }
-  check("no browser runtime or console errors", errors.length === 0, errors);
+}
+
+try {
+  await attachDesktop();
+  if (!panorama && !releaseOnly) await verifyMotion();
+  if (!panorama) await verifyLatestRelease();
+  if (!releaseOnly) await verifySavedConnection();
   await click('[data-testid="window-close"]');
-  if (panorama) {
+  if (panorama || releaseOnly) {
     await waitFor(() => app.child.exitCode !== null, { timeoutMs: 15_000, label: "clean desktop exit" });
     check("desktop exits cleanly", app.child.exitCode === 0);
   }
+  check("no browser runtime or console errors", errors.length === 0, errors);
 } catch (error) {
   checks.push({ name: "scenario completed", ok: false, detail: String(error) });
   console.error(error);
@@ -346,8 +376,8 @@ try {
   }
   fs.writeFileSync(path.join(runRoot, "result.json"), JSON.stringify({
     schema: "lovelyhawk-desktop-updates-probe/v1", checks, errors,
-    observationStart: "CDP attached after the main document loaded; Runtime and Log enabled before interaction",
-    lab: { id: container.Id, image: container.Config.Image, network: container.HostConfig.NetworkMode, mounts: container.Mounts },
+    observationStart: observedAt, releaseOnly,
+    lab: container && { id: container.Id, image: container.Config.Image, network: container.HostConfig.NetworkMode, mounts: container.Mounts },
   }, null, 2));
   console.log(`Evidence: ${runRoot}`);
   process.exitCode = checks.some(item => !item.ok) ? 1 : 0;
