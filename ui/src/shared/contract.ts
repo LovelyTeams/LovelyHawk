@@ -22,11 +22,12 @@ import type {
   ConfigExportResult,
   ConfigGenerateInput,
 } from "./config-contract.js";
-import type {
-  SshAttemptCancellation,
-  SshAttemptStarted,
-  SshAttemptStatus,
-  SshBindingDisconnection,
+import {
+  isSshLoginName,
+  type SshAttemptCancellation,
+  type SshAttemptStarted,
+  type SshAttemptStatus,
+  type SshBindingDisconnection,
 } from "./ssh-contract.js";
 import type {
   SystemInfoDetail,
@@ -1095,7 +1096,7 @@ function isConnectionIdentity(value: JsonRecord): boolean {
     isBoundedLabel(value.name, 256) &&
     isBoundedLabel(value.host, 253) &&
     isSafeInteger(value.port, 1, 65_535) &&
-    isBoundedLabel(value.username, 32) &&
+    isSshLoginName(value.username) &&
     isSshAuthMethod(value.authMethod)
   );
 }
@@ -1124,7 +1125,7 @@ function isJumpHostEditView(value: unknown): value is JumpHostEditView {
     ]) &&
     isBoundedLabel(value.host, 253) &&
     isSafeInteger(value.port, 1, 65_535) &&
-    isBoundedLabel(value.username, 32) &&
+    isSshLoginName(value.username) &&
     isSshAuthMethod(value.authMethod) &&
     isNullablePath(value.privateKeyPath) &&
     isNullablePath(value.certificatePath) &&
@@ -1192,7 +1193,7 @@ function isJumpHostDraftInput(value: unknown): value is JumpHostDraftInput {
     ]) &&
     isBoundedLabel(value.host, 253) &&
     isSafeInteger(value.port, 1, 65_535) &&
-    isBoundedLabel(value.username, 32) &&
+    isSshLoginName(value.username) &&
     isSshAuthMethod(value.authMethod) &&
     isNullablePath(value.privateKeyPath) &&
     isNullablePath(value.certificatePath) &&

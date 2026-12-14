@@ -6,6 +6,14 @@ LovelyHawk 的“已支持”以自动化契约为准，不以协议实现理论
 `lovelyres-ssh-compatibility/v1`，以保持兼容）。两者只定义必须覆盖的格子，
 不能代替真实 Linux/OpenSSH/Dropbear 实验室结果。
 
+## 2026-12-14 SSH 登录名与堡垒机账号
+
+[PR #9](https://github.com/LovelyTeams/LovelyHawk/pull/9) 与 [问题 #8](https://github.com/LovelyTeams/LovelyHawk/issues/8) 的登录名规则同时适用于目标和堡垒机。接受 1 至 32 个 ASCII 字符，首位允许字母、数字和下划线，后续还允许 `.`、`-` 和 `@`。Linux 本地账户解析沿用原规则。测试、创建和更新连接分别指出出错的字段，错误内容不回显输入。
+
+Windows x64 调试宿主上，`node ui/scripts/probe-connections.mjs` 核对粘贴超长账号、错误提示、回环握手失败、保存、导出导入与重启。另用两个仅监听 IPv4 回环的临时 Paramiko 4.0.0 服务，分别核对独立生成的主机指纹和服务端收到的 `ops.8c40277dcb`、`svc@corp`，两次密码测试、保存后重连、返回首页、切换及断开均通过。临时服务拒绝会话通道。堡垒机账号有契约及存储测试，真实 ProxyJump 和各发行版未在本轮复测。回环验证不计入实机矩阵。
+
+本机证据位于 `target/desktop-debug/connections-e58fbda3-523e-48c5-8728-cadfa2ef930f/evidence/report.json` 和 `target/desktop-debug/ssh-auth-9e9133b0-f304-4be5-b92a-9a9f24e1fc6d/evidence/report.json`。
+
 ## 当前契约
 
 - 服务端：OpenSSH 7.x、8.x、9.x、10.x，以及 Dropbear。

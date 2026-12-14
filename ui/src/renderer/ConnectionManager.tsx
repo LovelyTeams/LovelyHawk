@@ -17,10 +17,12 @@ import type {
   ConnectionWriteInput,
   SshAuthMethod,
 } from "../shared/contract";
-import type {
-  SshAttemptStarted,
-  SshAttemptStatus,
-  SshTargetSummary,
+import {
+  isSshLoginName,
+  sshLoginError,
+  type SshAttemptStarted,
+  type SshAttemptStatus,
+  type SshTargetSummary,
 } from "../shared/ssh-contract";
 import {
   connectionExportNotice,
@@ -972,7 +974,8 @@ function ConnectionEditor({
           <Field label="连接名称"><input required maxLength={256} value={form.name} onChange={(event) => patchForm("name", event.currentTarget.value)} /></Field>
           <Field label="主机名或 IP"><input required maxLength={253} value={form.host} onChange={(event) => patchForm("host", event.currentTarget.value)} /></Field>
           <Field label="端口"><input required inputMode="numeric" value={form.port} onChange={(event) => patchForm("port", event.currentTarget.value)} /></Field>
-          <Field label="Linux 用户名"><input required maxLength={32} value={form.username} onChange={(event) => patchForm("username", event.currentTarget.value)} /></Field>
+          {/* Allow one extra character so a long paste fails validation instead of silently changing the login. */}
+          <Field label="SSH 登录用户名"><input required maxLength={33} value={form.username} onChange={(event) => patchForm("username", event.currentTarget.value)} /></Field>
         </div>
         {stored?.hostKeyFingerprint != null && (form.host.trim() !== stored.host || form.port.trim() !== String(stored.port))
           ? <p className="connection-section-hint" role="note" data-testid="connection-pin-note">主机或端口改了，原来记住的主机密钥指纹不再适用；保存后第一次连接时需要重新核验。</p>
@@ -1003,7 +1006,7 @@ function ConnectionEditor({
           <div className="connection-form-grid three-columns">
             <Field label="堡垒机地址"><input required maxLength={253} value={form.jumpHost} onChange={(event) => patchForm("jumpHost", event.currentTarget.value)} /></Field>
             <Field label="堡垒机端口"><input required inputMode="numeric" value={form.jumpPort} onChange={(event) => patchForm("jumpPort", event.currentTarget.value)} /></Field>
-            <Field label="堡垒机用户名"><input required maxLength={32} value={form.jumpUsername} onChange={(event) => patchForm("jumpUsername", event.currentTarget.value)} /></Field>
+            <Field label="堡垒机用户名"><input required maxLength={33} value={form.jumpUsername} onChange={(event) => patchForm("jumpUsername", event.currentTarget.value)} /></Field>
           </div>
           <AuthPicker value={form.jumpAuthMethod} onChange={changeJumpAuthMethod} />
           <AuthFields
@@ -1163,6 +1166,8 @@ function formFromView(view: ConnectionEditView): ConnectionForm {
 
 function writeInput(form: ConnectionForm, secrets: SecretDrafts): ConnectionWriteInput {
   const port = parsePort(form.port, "SSH 端口");
+  if (!isSshLoginName(form.username)) throw new Error(sshLoginError("target"));
+  if (form.jumpEnabled && !isSshLoginName(form.jumpUsername)) throw new Error(sshLoginError("jump-host"));
   const tags = parseConnectionTags(form.tags);
   if (tags.length > 20) throw new Error("连接标签最多 20 个。");
   const connection: ConnectionDraftInput = {
@@ -1170,13 +1175,13 @@ function writeInput(form: ConnectionForm, secrets: SecretDrafts): ConnectionWrit
     name: form.name.trim(),
     host: form.host.trim(),
     port,
-    username: form.username.trim(),
+    username: form.username,
     authMethod: form.authMethod,
     privateKeyPath: usesPrivateKey(form.authMethod) ? requiredText(form.privateKeyPath, "私钥绝对路径") : null,
     certificatePath: form.authMethod === "certificate" ? requiredText(form.certificatePath, "证书绝对路径") : null,
     agentIdentityFingerprint: form.authMethod === "agent" ? agentFingerprint(form.agentIdentityFingerprint, "Agent 身份指纹") : null,
     jumpHost: form.jumpEnabled ? {
-      host: form.jumpHost.trim(), port: parsePort(form.jumpPort, "堡垒机端口"), username: form.jumpUsername.trim(), authMethod: form.jumpAuthMethod,
+      host: form.jumpHost.trim(), port: parsePort(form.jumpPort, "堡垒机端口"), username: form.jumpUsername, authMethod: form.jumpAuthMethod,
       privateKeyPath: usesPrivateKey(form.jumpAuthMethod) ? requiredText(form.jumpPrivateKeyPath, "堡垒机私钥绝对路径") : null,
       certificatePath: form.jumpAuthMethod === "certificate" ? requiredText(form.jumpCertificatePath, "堡垒机证书绝对路径") : null,
       agentIdentityFingerprint: form.jumpAuthMethod === "agent" ? agentFingerprint(form.jumpAgentIdentityFingerprint, "堡垒机 Agent 身份指纹") : null,

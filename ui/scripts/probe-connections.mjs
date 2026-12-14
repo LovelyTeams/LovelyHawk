@@ -9,9 +9,11 @@
 // everything after the dialog — the backend call, its checks and its
 // response — runs as it does for an operator. Throwaway data root; the hosts
 // below are documentation addresses (192.0.2.0/24) and are never contacted.
+// One probe reaches a disposable loopback listener which refuses the handshake.
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,19 +50,22 @@ async function run(phase, scenario) {
   child.once("exit", (code) => { exitCode = code; });
   const errors = [];
   try {
-    const { session } = await attach(port, (url) => /^https?:\/\/tauri\.localhost\/(index\.html)?$/u.test(url));
+    const { session } = await attach(port, (url) => /^https:\/\/tauri\.localhost\/(index\.html)?$/u.test(url));
+    const observedFrom = new Date().toISOString();
     session.onEvent((method, params) => {
-      if (method === "Runtime.exceptionThrown" || (method === "Runtime.consoleAPICalled" && params?.type === "error")) {
+      if (method === "Runtime.exceptionThrown" || (method === "Runtime.consoleAPICalled" && params?.type === "error") ||
+          (method === "Log.entryAdded" && params?.entry?.level === "error")) {
         errors.push(JSON.stringify(params).slice(0, 1_500));
       }
     });
     await session.send("Runtime.enable");
+    await session.send("Log.enable");
+    check(`${phase}: CDP attached to the main document`, true, observedFrom);
     await waitFor(() => session.evaluate("document.querySelector('[data-testid=\"open-connections\"]') !== null"), { label: "the title bar" });
     await session.evaluate("document.querySelector('[data-testid=\"open-connections\"]').click(), true");
     await waitFor(() => session.evaluate("document.querySelector('.connection-manager') !== null && !(document.querySelector('.connection-sidebar-meta span')?.textContent ?? '').includes('读取中')"), { timeoutMs: 20_000, label: "the connection manager" });
     await scenario(session);
     check(`${phase}: the page never holds the saved password`, !(await session.evaluate("document.documentElement.outerHTML")).includes(secret));
-    check(`${phase}: no console errors`, errors.length === 0, errors.slice(0, 3));
     await session.evaluate("document.querySelector('[aria-label=\"关闭连接管理\"]')?.click(), true");
     await delay(500);
     await session.evaluate("document.querySelector('[data-testid=\"window-close\"]').click(), true");
@@ -70,6 +75,7 @@ async function run(phase, scenario) {
     check(`${phase}: completed`, false, error instanceof Error ? error.message : String(error));
     console.error(output.join("").slice(-3_000));
   } finally {
+    check(`${phase}: no console errors`, errors.length === 0, errors);
     if (exitCode === null) child.kill();
   }
 }
@@ -115,7 +121,7 @@ const search = (value) => `(() => {
   return true;
 })()`;
 
-async function create(session, { name, host, password, tags }) {
+async function create(session, { name, host, password, tags, username }) {
   await session.evaluate(clickText(".connection-manager-header button", "新建连接"));
   await waitFor(() => session.evaluate("document.querySelector('.connection-editor') !== null"), { timeoutMs: 10_000, label: "the editor" });
   const filled = [
@@ -123,6 +129,45 @@ async function create(session, { name, host, password, tags }) {
     await session.evaluate(setField("主机名或 IP", host)),
     await session.evaluate(setField("标签", tags ?? "")),
   ];
+  if (username) {
+    await session.evaluate(`(() => {
+      const field = [...document.querySelectorAll('.connection-editor .connection-field')].find(node => node.textContent.includes("SSH 登录用户名"));
+      const input = field.querySelector("input");
+      input.focus();
+      input.select();
+    })()`);
+    await session.send("Input.insertText", { text: "a".repeat(40) });
+    check("pasting an overlong login cannot silently select a different valid account", await session.evaluate("document.activeElement.value.length > 32"));
+    await session.evaluate(setField("SSH 登录用户名", "-invalid-login"));
+    await session.evaluate(clickText(".connection-editor footer button", "测试当前配置"));
+    const refused = await until(session, (value) => value.error?.includes("SSH 登录用户名"), "login validation");
+    check("probe identifies an invalid target login without echoing it", refused.error?.includes("1–32") && !refused.error.includes("-invalid-login"));
+    filled.push(await session.evaluate(setField("SSH 登录用户名", username)));
+    await session.evaluate(clickText(".connection-editor button.toggle-button", "未启用"));
+    await session.evaluate(setField("堡垒机地址", "192.0.2.12"));
+    await session.evaluate(setField("堡垒机用户名", "bad login"));
+    await session.evaluate(clickText(".connection-editor footer button", "保存配置"));
+    const jump = await until(session, (value) => value.error?.includes("堡垒机用户名"), "jump login validation");
+    check("save identifies an invalid jump login and leaves the draft open", jump.error?.includes("堡垒机用户名") && jump.count === 0);
+    await session.evaluate(clickText(".connection-editor button.toggle-button", "已启用"));
+    let connected = false;
+    const listener = createServer((socket) => { connected = true; socket.destroy(); });
+    await new Promise((resolve, reject) => listener.once("error", reject).listen(0, "127.0.0.1", resolve));
+    try {
+      await session.evaluate(setField("主机名或 IP", "127.0.0.1"));
+      await session.evaluate(setField("端口", String(listener.address().port)));
+      await session.evaluate(clickText(".connection-editor .auth-picker button", "交互认证 / MFA"));
+      await session.evaluate(clickText(".connection-editor footer button", "测试当前配置"));
+      await waitFor(() => session.evaluate("!!document.querySelector('.ssh-failure-panel')"), { label: "loopback handshake refused" });
+      check("a dotted login reaches the loopback transport before handshake failure", connected);
+      await session.evaluate(clickText(".ssh-attempt-dialog button", "关闭"));
+      await session.evaluate(setField("主机名或 IP", host));
+      await session.evaluate(setField("端口", "22"));
+      await session.evaluate(clickText(".connection-editor .auth-picker button", "密码"));
+    } finally {
+      listener.close();
+    }
+  }
   // Without a password the connection asks the server at connect time.
   filled.push(password === undefined
     ? await session.evaluate(clickText(".connection-editor .auth-picker button", "交互认证 / MFA"))
@@ -136,7 +181,7 @@ await run("first launch", async (session) => {
   let now = await session.evaluate(state);
   check("an empty manager says so in the list and the detail", now.count === 0 && now.empty === "还没有保存的连接。点上方“新建连接”填写主机与账号，或“导入 JSON”。" && now.detailEmpty === "选择或新建连接", now);
 
-  const first = await create(session, { name: "实验 A", host: "192.0.2.10", password: secret, tags: "probe, web" });
+  const first = await create(session, { name: "实验 A", host: "192.0.2.10", password: secret, tags: "probe, web", username: "ops.8c40277dcb" });
   check("a connection with a password is saved and shown with its credential state", first.filled && first.now.count === 1 && first.now.credential === "密码已保存", first.now);
   check("the password left the form once it was saved", await session.evaluate("document.querySelector('.connection-editor') === null && [...document.querySelectorAll('input[type=\"password\"]')].every((input) => input.value === '')"));
   const second = await create(session, { name: "实验 B", host: "192.0.2.11", tags: "probe, db" });
@@ -233,6 +278,7 @@ await run("after restart", async (session) => {
   check("both connections survive a restart", now.count === 2 && now.rows.includes("实验 A") && now.rows.includes("实验 B"), now.rows);
   await selectRow(session, "实验 A");
   const a = await until(session, (value) => value.detail === "实验 A", "实验 A");
+  check("the dotted login survives export, import and restart", await session.evaluate("document.querySelector('.connection-details-view').textContent.includes('ops.8c40277dcb@192.0.2.10:22')"));
   await selectRow(session, "实验 B");
   const b = await until(session, (value) => value.detail === "实验 B", "实验 B");
   // 实验 A was deleted and came back from the export: its password did not travel.

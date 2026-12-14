@@ -492,6 +492,17 @@ describe("backend response validation", () => {
       secrets: { password: { action: "replace", value: "never-return-this" } },
     };
     expect(isConnectionWriteInput(input)).toBe(true);
+    const gateway = {
+      host: "gateway.example", port: 22, username: "svc@corp", authMethod: "keyboard-interactive",
+      privateKeyPath: null, certificatePath: null, agentIdentityFingerprint: null,
+    };
+    for (const username of ["ops.8c40277dcb", "svc@corp", "1_ops", "_jump", "a".repeat(32)]) {
+      expect(isConnectionWriteInput({ ...input, connection: { ...connection, username, jumpHost: gateway } })).toBe(true);
+    }
+    for (const username of ["", "a b", " ops", "ops ", "-user", ".user", "@user", "a;id", "a\n", "a".repeat(33)]) {
+      expect(isConnectionWriteInput({ ...input, connection: { ...connection, username } })).toBe(false);
+      expect(isConnectionWriteInput({ ...input, connection: { ...connection, jumpHost: { ...gateway, username } } })).toBe(false);
+    }
     expect(isConnectionWriteInput({ ...input, debug: true })).toBe(false);
     expect(
       isConnectionWriteInput({

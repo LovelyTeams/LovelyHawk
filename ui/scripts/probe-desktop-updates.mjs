@@ -246,7 +246,7 @@ try {
   await click(".connection-manager-header button", "新建连接");
   for (const [label, value] of [
     ["连接名称", "测试后保存回归"], ["主机名或 IP", lab.host], ["端口", String(lab.port)],
-    ["Linux 用户名", lab.username], ["SSH 密码", lab.password],
+    ["SSH 登录用户名", lab.username], ["SSH 密码", lab.password],
   ]) await field(label, value);
   await click(".connection-editor footer button", "测试当前配置");
   const shownFingerprint = await waitFor(() => session.evaluate("document.querySelector('.ssh-host-key-panel code')?.textContent"), { timeoutMs: 60_000, label: "SSH host key" });

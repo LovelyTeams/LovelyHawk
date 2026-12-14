@@ -87,10 +87,13 @@ impl ConnectionConfig {
         }
         if let Some(jump) = &self.jump_host {
             validate_host(&jump.host)?;
-            if jump.port == 0 || !is_valid_ssh_login(&jump.username) {
+            if jump.port == 0 {
+                return Err(CoreError::validation("jump host port", "must be non-zero"));
+            }
+            if !is_valid_ssh_login(&jump.username) {
                 return Err(CoreError::validation(
-                    "jump host",
-                    "port and username must be valid",
+                    "jump host username",
+                    "must be a valid SSH login name",
                 ));
             }
         }

@@ -115,7 +115,7 @@ try {
 
   // A key-based connection, with its key picked through the dialog.
   await startCreating();
-  for (const [label, value] of [["连接名称", "实验 私钥"], ["主机名或 IP", lab.host], ["端口", String(lab.port)], ["Linux 用户名", lab.username]]) {
+  for (const [label, value] of [["连接名称", "实验 私钥"], ["主机名或 IP", lab.host], ["端口", String(lab.port)], ["SSH 登录用户名", lab.username]]) {
     await main.evaluate(setField(label, value));
   }
   await main.evaluate(clickText(".connection-editor .auth-picker button", "SSH 私钥"));
@@ -185,7 +185,7 @@ try {
 
   // SSH Agent: a malformed identity fingerprint is refused in words, a proper one is kept.
   await startCreating();
-  for (const [label, value] of [["连接名称", "实验 Agent"], ["主机名或 IP", "192.0.2.30"], ["Linux 用户名", "ops"]]) {
+  for (const [label, value] of [["连接名称", "实验 Agent"], ["主机名或 IP", "192.0.2.30"], ["SSH 登录用户名", "ops"]]) {
     await main.evaluate(setField(label, value));
   }
   await main.evaluate(clickText(".connection-editor .auth-picker button", "SSH Agent"));
@@ -210,7 +210,7 @@ try {
 
   // A jump host with a certificate, and a password that is replaced and then dropped.
   await startCreating();
-  for (const [label, value] of [["连接名称", "实验 堡垒机"], ["主机名或 IP", "192.0.2.20"], ["Linux 用户名", "ops"], ["SSH 密码", password]]) {
+  for (const [label, value] of [["连接名称", "实验 堡垒机"], ["主机名或 IP", "192.0.2.20"], ["SSH 登录用户名", "ops"], ["SSH 密码", password]]) {
     await main.evaluate(setField(label, value));
   }
   await main.evaluate(clickText(".connection-editor .connection-editor-section header button", "未启用"));

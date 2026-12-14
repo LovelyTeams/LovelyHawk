@@ -1,5 +1,15 @@
 export type SshHostRole = "target" | "jump-host";
 
+/** Matches the core SSH login rule, independent of Linux account parsing. */
+export function isSshLoginName(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,31}$/u.test(value);
+}
+
+export function sshLoginError(role: SshHostRole): string {
+  const field = role === "target" ? "SSH 登录用户名" : "堡垒机用户名";
+  return `${field}应为 1–32 个字符。首位可用英文字母、数字或下划线，后续还可用点号、短横线和 @。`;
+}
+
 export type SshAttemptStage =
   | "running"
   | "awaiting-host-key"
@@ -146,7 +156,7 @@ function isHostKeyPrompt(value: unknown): value is SshHostKeyPrompt {
     isHostRole(value.role) &&
     isLabel(value.host, 253) &&
     isPort(value.port) &&
-    isLabel(value.username, 32) &&
+    isSshLoginName(value.username) &&
     isLabel(value.fingerprint, 256) &&
     value.fingerprint.startsWith("SHA256:")
   );
@@ -178,7 +188,7 @@ function isMfaPrompt(value: unknown): value is SshMfaPrompt {
     isHostRole(value.role) &&
     isLabel(value.host, 253) &&
     isPort(value.port) &&
-    isLabel(value.username, 32) &&
+    isSshLoginName(value.username) &&
     isUtf8BoundedString(value.name, 4_096) &&
     isUtf8BoundedString(value.instructions, 16 * 1_024) &&
     Array.isArray(value.prompts) &&
@@ -195,7 +205,7 @@ function isTargetSummary(value: unknown): value is SshTargetSummary {
     isLabel(value.connectionId, 128) &&
     isLabel(value.host, 253) &&
     isPort(value.port) &&
-    isLabel(value.username, 32) &&
+    isSshLoginName(value.username) &&
     isLabel(value.timestamp, 64)
   );
 }
